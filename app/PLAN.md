@@ -104,13 +104,13 @@
 2. **OpenAI 兼容云端**：设置里选「OpenAI 兼容」，填 Base URL / API Key / 模型；Key 只存本机 SQLite，不回传界面。
 3. **手机本地模型（可选探索，不在首版）**：Android 上通过 Termux 跑 `llama.cpp` / Ollama 并把地址填成 `http://127.0.0.1:11434`；1.8B 模型在旗舰机上可跑但速度有限，iOS 受沙盒限制基本不可行。首版不做。
 
-**语音合成（完全离线）**：桌面版、iOS 与 App 网页构建有 10 个音色；Android 真机另有 5 个 NeuTTS 原生音色（共 15 个，见下）。
+**语音合成（完全离线）**：桌面版与 App 网页构建有 10 个音色；Android 与 iOS App 另有 5 个 NeuTTS 原生音色（共 15 个，见下）。
 
 - `heart` → v3 引擎（paradee + PLX2 前端 + 三个 v3 模型），24 kHz WAV。
 - 其余 9 个（wren、everly、hadley、bryony、maeve、miles、trevor、edwin、hugh）→ pv 引擎 + 词典前端；词典未收录的词（多为人名）走 **离线 eSpeak**：把 jsDelivr 的 `phonemizer@1.2.1`（自包含 ESM，wasm 内联）vendor 到 `app/vendor/`，不联网。
 - 没有可朗读内容的行（例如未翻译的中文作者名）：返回 10 ms 静音，与桌面引擎一致，朗读会跳过该行继续，不会停在错误上。
 - **已知限制**：`heart` 的 v2 模型（`v2f_lite` / `v2f` / `v2g`）未打包，请求这些模型返回 400；界面音色列表只有 10 个可用音色，不受影响。
-- **NeuTTS Mini 1 原生语音（仅 Android `arm64-v8a`，2026-12-29 接入）**：`neuphonic/neutts` 的 C API 经 `app/native/neuttsjni.c` 包装成 JNI，Capacitor 插件 `NeuTts`（`prepare` / `synthesize` / `status` / `release`，单线程执行）返回 base64 PCM16 LE 24 kHz，`app/src/core/tts.js` 的 `synthesizeNeu()` 套上 WAV 头；音色 `neu-amelia`、`neu-oscar`（英文）、`neu-wei`、`neu-mei`、`neu-hao`（中文），`heart` 仍是默认。`libneutts.so`（10.4 MB）与 `libneuttsjni.so` 由私有仓库 `CT-mao/shiye-neutts-android` 的 GitHub Actions（NDK 29，`NEUTTS_TELEMETRY_DEFAULT=-1`，遥测关闭）构建；GGUF 模型（78.5 MB，q8_0）与 5 个 `.mtv` 音色随仓库；`neutts-data/`（14.4 MB）与许可文件随 Actions 产物放入 `assets/neutts/`；不打包 voice-encoder。首次合成把 `assets/neutts` 复制到 `filesDir/neutts`（89 MB，`.ready` 标记）并加载模型。Pixel 8 实测：Amelia 首次加载 717 ms、合成 3.16 s 语音 260 ms；Wei 合成 3.10 s 语音 314 ms。单次 ≤30 s（超长截断），无语速参数（`speed` 忽略）。APK 由约 67 MB 增至约 150 MB。详见 `app/native/README.md`。
+- **NeuTTS Mini 1 原生语音（Android `arm64-v8a` + iOS `arm64`，2026-12-29 接入并统一）**：`neuphonic/neutts` 的 C API（`neutts.h`）在两端各包一层 Capacitor 插件 `NeuTts`（`prepare` / `synthesize` / `status` / `release`，单线程执行），返回 base64 PCM16 LE 24 kHz，`app/src/core/tts.js` 的 `synthesizeNeu()` 套上 WAV 头；音色 `neu-amelia`、`neu-oscar`（英文）、`neu-wei`、`neu-mei`、`neu-hao`（中文），`heart` 仍是默认。Android：`app/native/neuttsjni.c` 包成 JNI（`NeuTtsPlugin.java`），`libneutts.so`（10.4 MB）与 `libneuttsjni.so` 由私有仓库 `CT-mao/shiye-neutts-android` 的 `android.yml`（NDK 29，`NEUTTS_TELEMETRY_DEFAULT=-1`，遥测关闭）构建，`assets/neutts/` 随 APK；首次合成把 `assets/neutts` 复制到 `filesDir/neutts`（89 MB，`.ready` 标记）并加载模型。iOS：`NeuTtsPlugin.swift` 直接调用 C API，`NeuTTS.xcframework`（仅 `ios-arm64`，iOS 16+，CPU，内含 `neutts-data/` 与许可）由同一私有仓库的 `apple.yml`（macOS runner，`build_apple.sh --slices ios`）构建并发布到 release `ios-assets`，与 `neutts-ios-assets.zip`（GGUF 模型 78.5 MB + 5 个 `.mtv`）一起由公开仓库的 `ios-ipa.yml` 用 secret `NEUTTS_TOKEN` 取回，打进 `App.app/Frameworks/` 与 `App.app/neutts/`（原地读取）；`NeuTtsPlugin.swift` 用 `#if canImport(NeuTTS)` 包住，没有框架时 App 只有 10 个内置音色。不打包 voice-encoder 与 Neural Engine 模型。Pixel 8 实测：Amelia 首次加载 717 ms、合成 3.16 s 语音 260 ms；Wei 合成 3.10 s 语音 314 ms。单次 ≤30 s（超长截断），无语速参数（`speed` 忽略）。APK 由约 67 MB 增至约 150 MB，IPA 由约 54 MB 增至约 IPA_SIZE_PENDING。详见 `app/native/README.md`。
 
 **离线词典 / 词根**：`dist/data/dict.json`（14,617 词 / 31,284 例句 / 37,162 短语）、`dist/data/roots_affixes.json`（375 个词素 / 666 个词索引）。首次启动一次性读入内存。
 
@@ -124,7 +124,7 @@
 | M3 自动化测试 | `test-local-api.mjs`（Node，与桌面服务逐字段比对）、`test-browser.mjs`（headless Chrome 跑真实 bundle） | ✅ 95 / 59 通过 |
 | M4 Android 工程 + APK | `cap add android`、镜像、清单、`assembleDebug` | ✅ 完成（`app-debug.apk` 约 150 MB，含 NeuTTS；不含时为约 70 MB；图标为暖陶土渐变 + 白书页） |
 | M5 真机端到端 | 安装、`adb reverse`、抓取/翻译/查词/TTS/生词本/设置、SQLite 落库、截图 | ✅ Pixel 8（Android 14）真机通过（58 项，含 NeuTTS 原生合成）；模拟器同样通过 |
-| M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | ✅ CI run 52448458570 成功：`shiye-unsigned-ipa`（54.1 MB） |
+| M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | ✅ CI run 52448458570 成功：`shiye-unsigned-ipa`（54.1 MB）；iOS 16/17 闪退修复后 run 52457919450（54.2 MB）；含 NeuTTS 的构建见 IPA_RUN_PENDING |
 | M7 文档 | 本文件、`app/README.md`、`reader/README.md` 增补 App 章节 | ✅ 完成 |
 
 ## 6. 风险与对策
@@ -147,9 +147,12 @@
 3. 构建：CI（GitHub Actions `macos-15-intel`）或任意 Mac：
    ```
    npm ci && npm run build && npx cap sync ios
-   xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+   # NeuTTS（可选）：gh release download ios-assets --repo CT-mao/shiye-neutts-android --pattern '*.zip'
+   #   → NeuTTS.framework 放 ios/App/NeuTTS/，GGUF 与 voices 放 ios/App/App/neutts/
+   node scripts/ios-prepare.mjs
+   xcodebuild -project App.xcodeproj -scheme App -configuration Release \
      -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO
-   # 把 build/Build/Products/Release-iphoneos/App.app 打成 Payload/App.app 的 zip，改名 .ipa
+   # 把 NeuTTS.framework 与 neutts/ 拷进 App.app 后 codesign --force --sign -，再打成 Payload/App.app 的 zip，改名 .ipa
    ```
 4. 自用安装：免费 Apple ID 可用 Sideloadly / AltStore 重签安装（7 天有效期，需重签）；有付费开发者账号可自签一年。
 

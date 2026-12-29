@@ -109,8 +109,8 @@ Article extraction  app.bundle.js (webxtract, browser build)
   webxtract — MIT — https://github.com/taehnkim/webxtract
 Text to speech      tts/ (mesm-tts web engines: pdn v3, Phonon pv, misaki-lite front end)
   mesm-tts — see ../mesm-tts/README and licenses
-NeuTTS Mini 1       Android only: assets/neutts/ + libneutts.so + libneuttsjni.so (native TTS voices Amelia, Oscar, Wei, Mei, Hao)
-  NeuTTS Mini 1 — NeuTTS Open License 1.1 — https://huggingface.co/neuphonic/neutts-mini-1 (LICENSE, THIRD_PARTY_NOTICES.md and licenses/ ship in assets/neutts/)
+NeuTTS Mini 1       native TTS voices Amelia, Oscar, Wei, Mei, Hao (Android: assets/neutts/ + libneutts.so + libneuttsjni.so; iOS: App neutts/ + NeuTTS.framework)
+  NeuTTS Mini 1 — NeuTTS Open License 1.1 — https://huggingface.co/neuphonic/neutts-mini-1 (LICENSE, THIRD_PARTY_NOTICES.md and licenses/ ship in assets/neutts/ on Android and inside NeuTTS.framework on iOS)
   Voice recordings: Mozilla Common Voice (amelia, oscar), FLEURS (wei, mei, hao); runtime bundles ggml (MIT), ICU (Unicode License)
 eSpeak NG fallback  tts/phonemizer.js (phonemizer 1.2.1, Apache-2.0, bundling eSpeak NG)
   eSpeak NG — GPL-3.0-or-later — https://github.com/espeak-ng/espeak-ng

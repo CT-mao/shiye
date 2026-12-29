@@ -11,8 +11,8 @@ export const SAMPLE_RATE = 24000
 
 const httpError = (status, message) => Object.assign(new Error(message), { status })
 
-// NeuTTS Mini 1 voices: native Android plugin (NeuTtsPlugin.java + libneutts.so), see app/native/README.md.
-// The library is loaded lazily on the first synthesis (about 1-2 s including copying the assets once).
+// NeuTTS Mini 1 voices: the native plugin "NeuTts" (Android: NeuTtsPlugin.java + libneutts.so; iOS: NeuTtsPlugin.swift +
+// NeuTTS.xcframework), see app/native/README.md. The model is loaded lazily on the first synthesis (about 1-2 s).
 export const NEU_VOICES = [
   { id: 'neu-amelia', speaker: 'amelia', name: 'Amelia', gender: 'female', accent: 'us', lang: 'en', tag: 'NeuTTS', about: 'NeuTTS Mini 1 neural voice running natively on the phone. Clear American English.' },
   { id: 'neu-oscar', speaker: 'oscar', name: 'Oscar', gender: 'male', accent: 'us', lang: 'en', tag: 'NeuTTS', about: 'NeuTTS Mini 1 neural voice running natively on the phone. Warm American English.' },
@@ -23,14 +23,15 @@ export const NEU_VOICES = [
 
 let neuPlugin = null
 let neuChecked = false
-// null until the plugin has been asked; false when its native libraries are missing (a build without jniLibs/arm64-v8a)
+// null until the plugin has been asked; false when the native part is missing (an Android build without jniLibs/arm64-v8a,
+// or an iOS build without NeuTTS.xcframework: there the plugin is not registered and status() fails)
 let neuSupported = null
 
 export function neuAvailable() {
   if (!neuChecked) {
     neuChecked = true
     try {
-      if (isNative && platform === 'android') neuPlugin = registerPlugin('NeuTts')
+      if (isNative && (platform === 'android' || platform === 'ios')) neuPlugin = registerPlugin('NeuTts')
     } catch (e) {
       neuPlugin = null
     }
@@ -48,7 +49,7 @@ export function initTts() {
         voices = j.voices || {}
       })
       .catch((e) => console.warn('[tts] voices.json not loaded:', e?.message || e))
-      // Ask the native plugin whether its libraries are there: a build without jniLibs/arm64-v8a offers no Neu voices.
+      // Ask the native plugin whether its native part is there: a build without it offers no Neu voices.
       .then(async () => {
         if (!neuAvailable()) return
         try {
@@ -168,7 +169,7 @@ export function encodeWav(pcm, sampleRate = SAMPLE_RATE) {
   return out
 }
 
-/* ---------- NeuTTS (native Android plugin) ---------- */
+/* ---------- NeuTTS (native plugin: Android + iOS) ---------- */
 
 function b64ToBytes(b64) {
   const bin = atob(String(b64 || ''))
@@ -178,7 +179,7 @@ function b64ToBytes(b64) {
 }
 
 async function synthesizeNeu(v, text, speed) {
-  if (!neuAvailable()) throw httpError(400, `音色 ${v.id} 仅在 Android 版可用`)
+  if (!neuAvailable()) throw httpError(400, `音色 ${v.id} 仅在 Android / iOS App 中可用`)
   if (neuSupported === false) throw httpError(400, `音色 ${v.id} 在此设备上不可用（缺少 NeuTTS 原生库）`)
   const t0 = performance.now()
   let res

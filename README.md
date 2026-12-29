@@ -7,7 +7,7 @@
 | 目录 | 内容 |
 | --- | --- |
 | [`reader/`](reader/README.md) | 桌面版：Node 服务（`server.mjs`）+ 浏览器页面。输入链接 → 抓正文（webxtract）→ 逐行翻成英文（Ollama `maternion/hy-mt2:1.8b` 或任意 OpenAI 兼容接口）→ 边翻边显示 → 朗读 → 查词 / 生词本 / 例句 / 收藏 / 词根词缀分类。 |
-| [`app/`](app/README.md) | 手机 App（Capacitor 9）：Android / iOS。复用同一套页面，`/api/*` 由进程内 `local-api.js` 处理，数据存 SQLite；**分批懒翻译**（每次 10 行，滚到底部自动续翻，可停止并从断点继续）；Android 额外带 **NeuTTS Mini 1** 原生神经语音（`app/native/`，Amelia / Oscar / Wei / Mei / Hao 五个音色）。仅自用，不追求上架。 |
+| [`app/`](app/README.md) | 手机 App（Capacitor 9）：Android / iOS。复用同一套页面，`/api/*` 由进程内 `local-api.js` 处理，数据存 SQLite；**分批懒翻译**（每次 10 行，滚到底部自动续翻，可停止并从断点继续）；Android 与 iOS 都带 **NeuTTS Mini 1** 原生神经语音（`app/native/`，Amelia / Oscar / Wei / Mei / Hao 五个音色）。仅自用，不追求上架。 |
 | [`mesm-tts/`](mesm-tts/README-DEPLOY.md) | 本地 TTS 引擎与音色包（[mesmertech/mesm-tts](https://huggingface.co/mesmertech/mesm-tts) 的 `web/` 整包，约 71 MB，**不进仓库**，用 `node mesm-tts/fetch-web.mjs` 下载）。 |
 | `.github/workflows/` | `ios-ipa.yml`：在 macOS runner（`macos-15-intel`）上下载 TTS 引擎、构建并产出未签名 IPA（Artifact `shiye-unsigned-ipa`，约 54 MB，自行用 Sideloadly / AltStore 重签）。 |
 
@@ -38,7 +38,7 @@ npm run test:browser     # 59 项：headless Chrome 跑真实 dist/
 
 - **Android**（Windows / macOS / Linux，需要 JDK 21 + Android SDK 37）：`npm run apk` → `app/android/app/build/outputs/apk/debug/app-debug.apk`（约 150 MB）；真机自动化冒烟 `npm run test:device`（需 `adb` 与一台连接线、已安装 App 的 Android 手机，测试前快照并还原手机数据）。
 - **iOS**：不能在 Windows 上编译。推送或手动触发 Actions 的 **iOS unsigned IPA**，下载 Artifact 后自行签名安装；或在 macOS 上 `npm run ios:sync && npm run ios:prepare` 后用 Xcode 构建。
-- **NeuTTS 原生语音（Android）**：`libneutts.so` / `libneuttsjni.so` 与 75 MB 的 GGUF 模型不进仓库，由 [CT-mao/shiye-neutts-android](https://github.com/CT-mao/shiye-neutts-android) 的 Actions 构建（NDK 29，遥测关闭）；放置位置与构建说明见 [`app/native/README.md`](app/native/README.md)。iOS 与桌面版不需要它们。
+- **NeuTTS 原生语音（Android / iOS）**：`libneutts.so` / `libneuttsjni.so` / `NeuTTS.xcframework` 与 78 MB 的 GGUF 模型不进公开仓库，由 [CT-mao/shiye-neutts-android](https://github.com/CT-mao/shiye-neutts-android) 的 Actions 构建（遥测关闭）并发布在该仓库的 release `ios-assets`；公开仓库的 iOS 构建用 secret `NEUTTS_TOKEN` 取回框架与模型。放置位置与构建说明见 [`app/native/README.md`](app/native/README.md)。桌面版不需要它们。
 - 手机翻译走电脑上的 Ollama（USB：`adb reverse tcp:11434 tcp:11434`）或 OpenAI 兼容接口；App 内不含翻译模型。
 
 ## 测试
@@ -61,5 +61,5 @@ npm run test:browser     # 59 项：headless Chrome 跑真实 dist/
 - 词根词缀：[CT-mao/cigen](https://github.com/CT-mao/cigen)（MIT）
 - 正文抽取：[webxtract](https://github.com/taehnkim/webxtract)（MIT）
 - TTS 引擎与音色：[mesmertech/mesm-tts](https://huggingface.co/mesmertech/mesm-tts)（见其模型卡与 `mesm-tts/web/` 内许可）；eSpeak NG（GPL-3.0-or-later）/ phonemizer（Apache-2.0）
-- NeuTTS Mini 1（仅 Android）：[neuphonic/neutts-mini-1](https://huggingface.co/neuphonic/neutts-mini-1)，NeuTTS Open License 1.1（随 APK 附带 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `licenses/`；遥测已关闭）
+- NeuTTS Mini 1（Android / iOS）：[neuphonic/neutts-mini-1](https://huggingface.co/neuphonic/neutts-mini-1)，NeuTTS Open License 1.1（Android 随 APK 的 `assets/neutts/`、iOS 随 `NeuTTS.framework` 附带 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `licenses/`；遥测已关闭）
 - 框架：Capacitor（MIT）、@capacitor-community/sqlite（MIT）

@@ -1,9 +1,8 @@
 // Prepare the generated iOS project (run on macOS, after `npx cap add ios --packagemanager SPM && npx cap sync ios`):
 //   1. Info.plist: allow HTTP article fetching / local Ollama (NSAppTransportSecurity) and describe local-network use
 //   2. AppIcon: the 1024 px icon from the page's brand mark (scripts/make-icons.mjs)
-//   3. Xcode project: weakly link SwiftUICore (see below) — the project.pbxproj in git already has it; this keeps a
-//      regenerated project (cap add ios) working too
-//   node scripts/ios-prepare.mjs
+//   3. Xcode project (see below) — the project.pbxproj in git already has it; this keeps a regenerated project working too
+//   node scripts/ios-prepare.mjs [--no-icons]
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -65,5 +64,57 @@ if (!/-weak_framework/.test(pbx)) {
   console.log('project.pbxproj: SwiftUICore already weak-linked')
 }
 
+// NeuTtsPlugin.swift (App/App/) — the Swift Capacitor plugin "NeuTts" for NeuTTS Mini 1. It compiles to nothing unless
+// the NeuTTS framework is linked (#if canImport(NeuTTS)); add it to the App target's Sources if it is not there.
+if (existsSync(join(APP, 'ios', 'App', 'App', 'NeuTtsPlugin.swift')) && !pbx.includes('5E7A0B010000000000000001')) {
+  const src = '5E7A0B010000000000000001 /* NeuTtsPlugin.swift */'
+  const built = '5E7A0B010000000000000002 /* NeuTtsPlugin.swift in Sources */'
+  pbx = pbx.replace(
+    '/* End PBXBuildFile section */',
+    `\t\t${built} = {isa = PBXBuildFile; fileRef = ${src}; };\n/* End PBXBuildFile section */`,
+  )
+  pbx = pbx.replace(
+    '/* End PBXFileReference section */',
+    `\t\t${src} = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NeuTtsPlugin.swift; sourceTree = "<group>"; };\n/* End PBXFileReference section */`,
+  )
+  pbx = pbx.replace(
+    /\t\t\t\t9575E846302683BC004C1ED7 \/\* CapacitorView\.swift \*\/,\n/,
+    (m) => `${m}\t\t\t\t${src},\n`,
+  )
+  pbx = pbx.replace(
+    /\t\t\t\t9575E847302683C1004C1ED7 \/\* CapacitorView\.swift in Sources \*\/,\n/,
+    (m) => `${m}\t\t\t\t${built},\n`,
+  )
+  writeFileSync(PBX, pbx)
+  console.log('project.pbxproj: added NeuTtsPlugin.swift to the App target Sources')
+}
+
+// NeuTTS Mini 1 (iOS): CI puts the prebuilt framework at ios/App/NeuTTS/NeuTTS.framework (the "ios-assets" release of
+// CT-mao/shiye-neutts-android) and the model files at App/App/neutts (copied into App.app by the packaging step, like
+// the framework itself: the project only has to link it). Without the framework the plugin is not compiled and the app
+// keeps its ten built-in voices. The framework is linked from the search path below and copied into App.app/Frameworks
+// by CI; the rpath @executable_path/Frameworks is already set on the target.
+const FRAMEWORK = join(APP, 'ios', 'App', 'NeuTTS', 'NeuTTS.framework', 'NeuTTS')
+if (existsSync(FRAMEWORK)) {
+  if (!pbx.includes('"-framework",\n\t\t\t\t\t"NeuTTS",')) {
+    pbx = pbx.replace(/(\t\t\t\t\t"-weak_framework",\n\t\t\t\t\t"SwiftUICore",\n)/g, '$1\t\t\t\t\t"-framework",\n\t\t\t\t\t"NeuTTS",\n')
+  }
+  if (!pbx.includes('FRAMEWORK_SEARCH_PATHS')) {
+    // right before PRODUCT_BUNDLE_IDENTIFIER in every App target configuration (Debug and Release)
+    pbx = pbx.replace(
+      /\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = com\.shiye\.reader;\n/g,
+      (m) => '\t\t\t\tFRAMEWORK_SEARCH_PATHS = (\n\t\t\t\t\t"$(inherited)",\n\t\t\t\t\t"$(SRCROOT)/NeuTTS",\n\t\t\t\t);\n' + m,
+    )
+  }
+  writeFileSync(PBX, pbx)
+  console.log('project.pbxproj: linked NeuTTS.framework (-framework NeuTTS, FRAMEWORK_SEARCH_PATHS $(SRCROOT)/NeuTTS)')
+} else {
+  console.log('project.pbxproj: NeuTTS.framework not present (ios/App/NeuTTS) — building without the NeuTTS voices')
+}
+
+if (process.argv.includes('--no-icons')) {
+  console.log('AppIcon: skipped (--no-icons)')
+  process.exit(0)
+}
 const icons = spawnSync(process.execPath, [join(APP, 'scripts', 'make-icons.mjs')], { stdio: 'inherit' })
 process.exit(icons.status ?? 1)

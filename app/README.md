@@ -23,13 +23,13 @@ app/
 │  ├─ android-build.mjs  gradlew 封装（自动补 JAVA_HOME / ANDROID_HOME、加镜像 init 脚本）
 │  ├─ make-icons.mjs     用页面里的品牌图标（index.html 的 .brand-mark）生成 Android 启动图标 / iOS AppIcon
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
-├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android 原生语音，见 native/README.md）
+├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android / iOS 原生语音，见 native/README.md）
 ├─ test-local-api.mjs    Node 测试：本地 API（95 项；桌面服务在线时逐字段比对）
 ├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（59 项）
 ├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（58 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
-└─ ios/                  cap add ios 生成的工程（Info.plist 与 AppIcon 已备好；SPM 链接需在 macOS 上 cap sync）
+└─ ios/                  cap add ios 生成的工程（App/App/NeuTtsPlugin.swift、Info.plist 与 AppIcon 已备好；SPM 链接由 macOS / CI 上 cap sync 完成）
 ```
 
 ## 前置环境
@@ -61,9 +61,9 @@ npm run apk          # build → cap sync android → gradlew assembleDebug
 
 装到手机：`adb install -r app/android/app/build/outputs/apk/debug/app-debug.apk`，或把 APK 传到手机直接点开安装（需允许「安装未知来源应用」）。包名 `com.shiye.reader`，应用名「拾页 Shiyé」，minSdk 26（Android 8+），支持 arm64-v8a / armeabi-v7a / x86 / x86_64；NeuTTS 原生语音仅 `arm64-v8a`。
 
-### NeuTTS 原生语音（Android）
+### NeuTTS 原生语音（Android / iOS）
 
-Android 版另有 5 个神经语音音色（`neu-amelia`、`neu-oscar` 英文；`neu-wei`、`neu-mei`、`neu-hao` 中文），与原有 10 个音色并存，`heart` 仍是默认。`libneutts.so`、`libneuttsjni.so`、`neutts-data/` 与 2 个 GGUF 模型不进仓库，由 GitHub Actions 构建（`CT-mao/shiye-neutts-android`，NDK 29，遥测关闭），放置位置、隐私与限制见 [`native/README.md`](native/README.md)。没有这些文件时 App 照常构建与运行：启动时向插件查询 `status()`，`supported: false` 时列表里就不出现 Neu 音色（iOS 与桌面版没有）。
+两个手机平台都另有 5 个神经语音音色（`neu-amelia`、`neu-oscar` 英文；`neu-wei`、`neu-mei`、`neu-hao` 中文），与原有 10 个音色并存，`heart` 仍是默认。Android 用 `libneutts.so` + `libneuttsjni.so`（JNI），iOS 用 `NeuTTS.xcframework`（Swift 插件 `NeuTtsPlugin.swift` 直接调用 C API），两边插件名与返回字段完全相同（`prepare` / `synthesize` / `status` / `release`）。原生库、`neutts-data/` 与 2 个 GGUF 模型不进公开仓库，由私有仓库 `CT-mao/shiye-neutts-android` 的 GitHub Actions 构建（遥测关闭），放置位置、隐私与限制见 [`native/README.md`](native/README.md)。没有这些文件时 App 照常构建与运行：启动时向插件查询 `status()`，拿不到 `supported: true` 时列表里就不出现 Neu 音色（桌面版没有）。
 
 ### 真机（USB）
 
@@ -123,13 +123,21 @@ cd app
 npm ci && npm run build
 npx cap add ios --packagemanager SPM     # 只需一次（仓库里的 ios/ 已生成，若不存在会重建）
 npx cap sync ios
-node scripts/ios-prepare.mjs             # Info.plist（ATS 例外 + 局域网用途说明）+ AppIcon（也可单独 node scripts/make-icons.mjs）
+# NeuTTS：从私有仓库的 release 取框架与模型（需要能读 CT-mao/shiye-neutts-android 的 GH_TOKEN）
+gh release download ios-assets --repo CT-mao/shiye-neutts-android --pattern 'NeuTTS.xcframework.zip' --pattern 'neutts-ios-assets.zip'
+unzip -q NeuTTS.xcframework.zip 'NeuTTS.xcframework/ios-arm64/*' -d /tmp/neutts
+mkdir -p ios/App/NeuTTS && cp -R /tmp/neutts/NeuTTS.xcframework/ios-arm64/NeuTTS.framework ios/App/NeuTTS/
+unzip -q neutts-ios-assets.zip -d ios/App/App/neutts
+node scripts/ios-prepare.mjs             # Info.plist（ATS 例外 + 局域网用途说明）+ AppIcon + 链接 NeuTTS（也可单独 node scripts/make-icons.mjs）
 cd ios/App
 xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
   -destination 'generic/platform=iOS' -derivedDataPath build \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-codesign --force --sign - build/Build/Products/Release-iphoneos/App.app   # 临时签名（TrollStore 等可直接安装）
-mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+APP=build/Build/Products/Release-iphoneos/App.app
+mkdir -p "$APP/Frameworks" && cp -R NeuTTS/NeuTTS.framework "$APP/Frameworks/" && cp -R App/neutts "$APP/neutts"
+for fw in "$APP"/Frameworks/*.framework; do codesign --force --sign - --timestamp=none "$fw"; done
+codesign --force --sign - --timestamp=none "$APP"   # 临时签名（TrollStore 等可直接安装）
+mkdir -p Payload && cp -R "$APP" Payload/
 zip -qry shiye-unsigned.ipa Payload
 ```
 
@@ -137,6 +145,8 @@ zip -qry shiye-unsigned.ipa Payload
 
 - `NSAppTransportSecurity` → `NSAllowsArbitraryLoads = true`：抓 HTTP 网页、连局域网 Ollama。
 - `NSLocalNetworkUsageDescription`：iOS 14+ 访问局域网设备时的授权提示（「用于连接同一 Wi‑Fi 下的 Ollama 翻译服务」）。
+
+**NeuTTS Mini 1（iOS）**：与 Android 相同的 5 个 Neu 音色。`NeuTTS.xcframework`（仅 `ios-arm64` 切片，iOS 16+，CPU，文本前端数据与许可打在框架包里）由私有仓库 `CT-mao/shiye-neutts-android` 的 `build-apple-xcframework` workflow（macOS runner，`runtime/scripts/build_apple.sh --slices ios`，`NEUTTS_TELEMETRY_DEFAULT=-1`）构建并发布到该仓库的 release `ios-assets`；2 个 GGUF 模型与 5 个 `.mtv` 音色在同一个 release 的 `neutts-ios-assets.zip` 里。`App/App/NeuTtsPlugin.swift` 用 `#if canImport(NeuTTS)` 包住：没有框架时整个文件不编译，App 只有 10 个内置音色。`ios-prepare.mjs` 检测到 `ios/App/NeuTTS/NeuTTS.framework` 时给 App target 加 `-framework NeuTTS` 与 `FRAMEWORK_SEARCH_PATHS $(SRCROOT)/NeuTTS`；打包时把框架拷进 `App.app/Frameworks/`、模型拷进 `App.app/neutts/`（插件原地读取，不复制），再统一 ad-hoc 签名。
 
 **iOS 16 / 17 兼容**：Xcode 16（iOS 18 SDK）构建的 SwiftUI App 会硬链接 `SwiftUICore.framework`，而它只在 iOS 18+ 存在，所以在 iOS 16 / 17 上启动即闪退（dyld `Library not loaded: /System/Library/Frameworks/SwiftUICore.framework/SwiftUICore`，Apple 的已知 bug，见 ionic-team/capacitor#7667）。App target 的 `OTHER_LDFLAGS` 已加 `-weak_framework SwiftUICore`（`project.pbxproj` 里 Debug / Release 都有；`ios-prepare.mjs` 在工程重新生成时也会补上），旧系统上 dyld 改从 `SwiftUI.framework` 解析同名符号。另外打包前用 `codesign --force --sign -` 给 `.app` 与 `SQLCipher.framework` 做 ad-hoc 签名，让二进制带 `LC_CODE_SIGNATURE`，巨魔（TrollStore）安装后可直接运行。
 

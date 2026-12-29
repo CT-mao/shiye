@@ -35,6 +35,8 @@ node_modules/
 /app/android/app/src/main/assets/neutts/*.gguf
 /app/android/app/src/main/assets/neutts/neutts-data/
 /app/android/app/src/main/jniLibs/
+/app/ios/App/NeuTTS/
+/app/ios/App/App/neutts/
 
 # ---------- Android local config / signing ----------
 local.properties

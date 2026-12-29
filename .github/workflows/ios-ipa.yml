@@ -5,6 +5,11 @@
 # Works on iOS 16+: SwiftUICore is weak-linked (Xcode 16 / iOS 18 SDK hard-links it, which crashes on iOS 16 / 17),
 # and the bundle is ad-hoc signed so iOS accepts the binary.
 #
+# NeuTTS Mini 1 (the 5 "NeuTTS" voices, same as the Android app): the prebuilt NeuTTS.xcframework and the model files
+# come from the release "ios-assets" of the private repository CT-mao/shiye-neutts-android (workflow apple.yml there).
+# The repository secret NEUTTS_TOKEN must be able to read that repository (a fine-grained or classic token with
+# "Contents: read"); without it the step fails with a message, and the app would be built with its 10 built-in voices.
+#
 # The repository is expected to have `app/` and `reader/` at its root (the same layout as D:\html解析).
 name: iOS unsigned IPA
 
@@ -55,7 +60,32 @@ jobs:
           if [ ! -d ios ]; then npx cap add ios --packagemanager SPM; fi
           npx cap sync ios
 
-      - name: Prepare the iOS project (Info.plist ATS + local network, AppIcon)
+      - name: Fetch the NeuTTS iOS runtime (release ios-assets of CT-mao/shiye-neutts-android)
+        env:
+          GH_TOKEN: ${{ secrets.NEUTTS_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN:-}" ]; then
+            echo "::error::secret NEUTTS_TOKEN is not set — it must be able to read CT-mao/shiye-neutts-android"
+            exit 1
+          fi
+          cd "$RUNNER_TEMP"
+          rm -rf neutts-ios && mkdir -p neutts-ios/xcf neutts-ios/assets && cd neutts-ios
+          gh release download ios-assets --repo CT-mao/shiye-neutts-android \
+            --pattern 'NeuTTS.xcframework.zip' --pattern 'neutts-ios-assets.zip' --clobber
+          unzip -q NeuTTS.xcframework.zip -d xcf
+          unzip -q neutts-ios-assets.zip -d assets
+          # linked by the project (FRAMEWORK_SEARCH_PATHS $(SRCROOT)/NeuTTS) and copied into App.app by "Package IPA"
+          mkdir -p "$GITHUB_WORKSPACE/app/ios/App/NeuTTS"
+          cp -R xcf/NeuTTS.xcframework/ios-arm64/NeuTTS.framework "$GITHUB_WORKSPACE/app/ios/App/NeuTTS/"
+          # the model files and voices: copied into App.app/neutts by "Package IPA"
+          mkdir -p "$GITHUB_WORKSPACE/app/ios/App/App/neutts/voices"
+          cp assets/neutts-backbone-q8_0.gguf assets/neutts-decoder-q8_0.gguf "$GITHUB_WORKSPACE/app/ios/App/App/neutts/"
+          cp assets/voices/*.mtv "$GITHUB_WORKSPACE/app/ios/App/App/neutts/voices/"
+          ls -la "$GITHUB_WORKSPACE/app/ios/App/NeuTTS/NeuTTS.framework" "$GITHUB_WORKSPACE/app/ios/App/App/neutts" "$GITHUB_WORKSPACE/app/ios/App/App/neutts/voices"
+          du -sh "$GITHUB_WORKSPACE/app/ios/App/NeuTTS/NeuTTS.framework" "$GITHUB_WORKSPACE/app/ios/App/App/neutts"
+
+      - name: Prepare the iOS project (Info.plist ATS + local network, AppIcon, NeuTTS link flags)
         working-directory: app
         run: node scripts/ios-prepare.mjs
 
@@ -74,6 +104,19 @@ jobs:
         run: |
           APP=build/Build/Products/Release-iphoneos/App.app
           test -d "$APP" || { echo "no App.app in $APP"; ls -R build/Build/Products 2>/dev/null | head -n 40; exit 1; }
+          # NeuTTS: the framework is linked by the project but embedded here (like the SPM frameworks, ad-hoc signed
+          # below), and the model files go into App.app/neutts, where the plugin reads them in place.
+          FW_SRC="$GITHUB_WORKSPACE/app/ios/App/NeuTTS/NeuTTS.framework"
+          ASSETS_SRC="$GITHUB_WORKSPACE/app/ios/App/App/neutts"
+          test -d "$FW_SRC" && test -f "$ASSETS_SRC/neutts-backbone-q8_0.gguf" && test -f "$ASSETS_SRC/neutts-decoder-q8_0.gguf"
+          mkdir -p "$APP/Frameworks"
+          rm -rf "$APP/Frameworks/NeuTTS.framework" "$APP/neutts"
+          cp -R "$FW_SRC" "$APP/Frameworks/"
+          cp -R "$ASSETS_SRC" "$APP/neutts"
+          for v in amelia oscar wei mei hao; do test -f "$APP/neutts/voices/$v.mtv"; done
+          test -d "$APP/Frameworks/NeuTTS.framework/neutts-data"
+          otool -L "$APP/App" | grep -q '@rpath/NeuTTS.framework/NeuTTS' || { echo "App does not link NeuTTS.framework:"; otool -L "$APP/App"; exit 1; }
+          ls -la "$APP/neutts" "$APP/Frameworks"
           # The build itself is unsigned (no developer certificate), but iOS still needs a code signature in the
           # binary to load it: ad-hoc sign ("fakesign") the bundle, which TrollStore / Sideloadly / AltStore accept.
           xattr -cr "$APP" || true
