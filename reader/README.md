@@ -145,6 +145,18 @@ node reader/server.mjs --port 8081
 
 缓存按 `model + url` 存在 `reader/cache/*.json`，OpenAI 兼容模式按 `openai|{baseUrl}|{model} + url` 另存，互不覆盖；学习难度不是「不限」时再追加 `|level:{level}`，所以切换难度会重新翻译，不会误用其他难度（或未限制）的译文。
 
+## 抓取与正文抽取
+
+`lib/extract.js` 的 `fetchArticle()` 依次尝试：原链接（桌面 UA）→ 站点备选链接（知乎专栏 / 回答 → `www.zhihu.com/appview/…`，B 站专栏 → `read/mobile?id=…`）→ 原链接（移动 UA）。总超时 25 s，单次最多 15 s，页面上限 10 MB。
+
+- 先看页面是不是「拦截页」：人机验证（36氪 WAF、今日头条、Cloudflare 等）、登录墙、已删除 / 不存在提示。判断只在页面几乎没有正文文字时进行（真实文章里也可能嵌着第三方脚本或提到验证码），命中后直接返回可读的中文错误（`422`），不再把「火山引擎 正在进行安全检测」当成正文。
+- webxtract 的 text 模式是快速路径：模型判定是文章且正文 ≥80 字就直接用。
+- 否则再跑 document 模式（markdown，丢掉纯链接行与图片行），并与微信 `window.cgiDataNew.content_noencode`、JSON-LD `articleBody`、文章容器（`#js_content`、`.post-content`、`[itemprop=articleBody]` 等，按文字量减去链接占比排序）以及 Readability 风格密度回退的候选按 `textSize`（汉字数 + 英文单词数）比较：站点正文 / JSON-LD / 容器只要不是 document 模式的一小段就优先，密度回退要明显更大才采用（短页上它容易只找到署名块）。
+- 标题回退到 `og:title` / `<title>`；短文章也接受（≥12），不再因为模型没判成文章就丢掉。
+- 错误：拦截页 / 登录墙 / 已删除 `422`，页面过大 `413`，非网页 `415`，HTTP 非 2xx `502`（403 / 429 / 503 附带「可能被反爬拦截」），网络错误 `502`，超时 `502`。
+
+纯函数都在 `lib/extract-core.js`（无网络、无 DOM），App 的 `app/src/core/extract.js` 直接复用同一份，两边行为一致。
+
 ## 翻译怎么做的
 
 - 走腾讯 Hunyuan-MT 官方 prompt：`Translate the following segment into English, without additional explanation.`
@@ -241,9 +253,12 @@ node reader/server.mjs --port 8081
 ## 测试
 
 ```powershell
+node reader/test-extract.mjs         # 抓取 / 正文抽取管线：辅助函数、挑战页 / 登录页 / 已删除页识别、微信 cgiDataNew 解码、JSON-LD、容器与密度回退、备选 URL 与移动 UA 重试（本地夹具 + 桩 fetch，不访问外网）（61 项）
 node reader/test-server.mjs          # 服务端：配置、静态资源、NDJSON 流、分批懒翻译、缓存、TTS、离线词典、查词/例句/生词本/收藏例句、阅读历史、词根词缀库/查词/分类、模型设置、学习难度、OpenAI 兼容 mock（含关闭思考探测/流式 SSE）、错误码（191 项）
 node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含分批懒翻译与滚动续翻、停止/继续、朗读自动续翻、朗读跳过没有英文文本的行（不提示不暂停）、音色自定义菜单、离线词典词卡、设置弹窗的两个标签页与学习难度、词汇分类学习四个标签页、阅读历史弹窗、移动端单行朗读栏与音色菜单、单词卡固定 × / 点空白关闭、控件无系统点按高亮）+ 截图到 reader/out/screens/（170 项）
 ```
+
+`test-extract.mjs` 在 9468 端口起一个只读夹具服务，用 `fetchArticle()` 走完每种页面类型（正常文章、短文章、短笔记、公众号、JSON-LD、密度回退、容器、各类拦截页、404、非网页），再通过替换 `globalThis.fetch` 验证知乎 / B 站备选链接、移动 UA 重试、全部失败时的错误码与调用方中止。
 
 `test-server.mjs` 不带参数时会自己在 9460 端口起一个主测试服务（`SHIYE_DATA_DIR` 指向临时目录，默认本地 Ollama + 学习难度「不限」，不碰 `reader/data/` 与正在运行的 8081；传 `baseUrl` 参数则改为只读地打那个服务）；文章缓存目录 `reader/cache/` 是共用的。`browser-test.mjs` 同样会在 9444 端口起自己的服务实例（临时数据目录），不会读写你在 8081 上保存的设置。
 
@@ -255,7 +270,7 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 
 `browser-test.mjs` 的懒翻译断言（本地 fixture 20 行，按 URL 区分缓存）：首批进行中 `正在翻译第 1–10 行…` 且全部行为骨架；点「停止翻译」→ `已停止翻译 · 0 / 20 行`、哨兵行显示 `继续翻译 · 剩 20 行` 并位于第一个未翻行前；点哨兵行 → 只翻 10 行（`已翻译 10 / 20 行 · 下滑继续翻译`、哨兵 `继续翻译 · 剩 10 行` 在视口外、结束标记隐藏、播放可用）；滚到哨兵行 → 自动续翻到 `20 行 · 翻译完成`、哨兵消失、结束标记出现；新文章首批 10 行后点「一键阅读」→ 朗读越过第 10 行（`waitForLine` 自动续翻下一批）→ 停止朗读。词卡段的「词典词」改为从译文里挑第一个带 3 条词典例句的词并从 `/api/word` 推导断言，不再依赖模型某次译文里的具体单词。
 
-`test-server.mjs` 的 OpenAI 兼容部分会另起一个隔离子进程（端口 9462，`SHIYE_DATA_DIR` 指向临时目录，不碰 `reader/data/`），配一个本地 mock 上游（9464）与本地文章 fixture（9463）：验证设置读写、API Key 不回传、`/api/settings/test`、401 映射 503、查词/例句/`/api/read` 走兼容接口与缓存命名空间、切回 Ollama、`clearKey` 等；mock 里另有 4 个模拟思考模型（分别只认 `reasoning_effort:"none"`、`enable_thinking:false`、`thinking.type=disabled`、`chat_template_kwargs`，其中一个会对不认识的参数回 `400`）和 SSE 流式响应，用来验证「自动」逐个探测并记住、400/422 跳过、显式参数直发、空回复 `502 OPENAI_EMPTY`、`none` 不发参数，以及流式下的查词 / 例句 / 整篇翻译。这些用例里的查词 / 例句词都换成了词典未收录的现代词（`podcast`、`selfie`、`emoji`、`webinar`、`chatbot`、`remake`、`sequel`、`indie`、`gameplay`、`plainword` 等），所以仍会走到模型；另有一条断言验证词典例句完全在本地给出、不向兼容接口发任何请求。主服务只做只读的 `GET /api/settings` 检查。离线词典段验证：`features.dictionary`、`/api/dict/info` 的来源 / BSD-3-Clause 署名与 54,356 → 14,617 / 31,284 / 37,162 的统计、词典命中（`resilient` 的释义 / 音标 / 例句 / 书目标签、大小写与标点规范化、`discussed → discuss` 含短语、`divided → divide` 8 条短语 3 条例句）、词典未收录词回退 Hunyuan-MT 与缓存、`dictOnly` 不调模型；例句段验证词典例句优先（`stark` 的 6 条例句分两批、`exclude` 翻到下一批、用尽后由对话模型续写且保留词典释义 / 音标）、收藏的词典例句在换一批时固定在最前、词典批次写回生词本并覆盖机器翻译的释义；另起一个无对话模型的隔离子进程（9461，临时数据目录）验证：没有对话模型时词典查词与词典例句照常可用、词典例句用尽后返回 503 并提示「离线词典里的例句已经全部显示」、未收录词仍能走 Hunyuan-MT 且结果被缓存。词根词缀段验证：`features.roots`、词库来源与 MIT 署名、953 → 666 / 701 的清洗数字、375 个词素全部有精选释义、`un-` / `re-` / `pre-` 释义修正、`discuss = dis- + cuss`、屈折查词（`discussed` / `supporting` / `collapsed`、大小写、未收录词、缺词 / 非英文 / 方法不允许）、小文本与样例文章的分类统计、文中形式 / 行号 / 标题命中、分组字段完整性，以及空文本、`lines` 非数组、超大请求体 `413` 等错误码。
+`test-server.mjs` 的 OpenAI 兼容部分会另起一个隔离子进程（优先端口 9462，`SHIYE_DATA_DIR` 指向临时目录，不碰 `reader/data/`），配一个本地 mock 上游（9464）与本地文章 fixture（9463）；这些测试端口（含 9460 / 9461）被别的程序占用时会自动换下一个空闲端口：验证设置读写、API Key 不回传、`/api/settings/test`、401 映射 503、查词/例句/`/api/read` 走兼容接口与缓存命名空间、切回 Ollama、`clearKey` 等；mock 里另有 4 个模拟思考模型（分别只认 `reasoning_effort:"none"`、`enable_thinking:false`、`thinking.type=disabled`、`chat_template_kwargs`，其中一个会对不认识的参数回 `400`）和 SSE 流式响应，用来验证「自动」逐个探测并记住、400/422 跳过、显式参数直发、空回复 `502 OPENAI_EMPTY`、`none` 不发参数，以及流式下的查词 / 例句 / 整篇翻译。这些用例里的查词 / 例句词都换成了词典未收录的现代词（`podcast`、`selfie`、`emoji`、`webinar`、`chatbot`、`remake`、`sequel`、`indie`、`gameplay`、`plainword` 等），所以仍会走到模型；另有一条断言验证词典例句完全在本地给出、不向兼容接口发任何请求。主服务只做只读的 `GET /api/settings` 检查。离线词典段验证：`features.dictionary`、`/api/dict/info` 的来源 / BSD-3-Clause 署名与 54,356 → 14,617 / 31,284 / 37,162 的统计、词典命中（`resilient` 的释义 / 音标 / 例句 / 书目标签、大小写与标点规范化、`discussed → discuss` 含短语、`divided → divide` 8 条短语 3 条例句）、词典未收录词回退 Hunyuan-MT 与缓存、`dictOnly` 不调模型；例句段验证词典例句优先（`stark` 的 6 条例句分两批、`exclude` 翻到下一批、用尽后由对话模型续写且保留词典释义 / 音标）、收藏的词典例句在换一批时固定在最前、词典批次写回生词本并覆盖机器翻译的释义；另起一个无对话模型的隔离子进程（9461，临时数据目录）验证：没有对话模型时词典查词与词典例句照常可用、词典例句用尽后返回 503 并提示「离线词典里的例句已经全部显示」、未收录词仍能走 Hunyuan-MT 且结果被缓存。词根词缀段验证：`features.roots`、词库来源与 MIT 署名、953 → 666 / 701 的清洗数字、375 个词素全部有精选释义、`un-` / `re-` / `pre-` 释义修正、`discuss = dis- + cuss`、屈折查词（`discussed` / `supporting` / `collapsed`、大小写、未收录词、缺词 / 非英文 / 方法不允许）、小文本与样例文章的分类统计、文中形式 / 行号 / 标题命中、分组字段完整性，以及空文本、`lines` 非数组、超大请求体 `413` 等错误码。
 
 `browser-test.mjs` 会自己拉起独立 profile 的 headless Chrome（9445 端口）和一个 mock OpenAI `/v1/models`（9456 端口），不碰你正在用的浏览器；
 覆盖：首页 → 设置（默认打开「模型设置」标签页、Ollama 默认、切 OpenAI 兼容、空 Base URL 校验、关闭思考与流式选项、Key 显示/隐藏、测试连接与模型建议、「学习难度」标签页 8 档默认「不限」且隐藏「测试连接」、方向键切换标签页、选「初中」并保存、保存后引擎状态切换、重开回显且不回显 Key、回显已保存难度、恢复默认含难度回到「不限」、快照恢复）→ 分批懒翻译（停止 / 哨兵继续 / 滚动续翻 / 朗读自动续翻，见上段）→ 样例文章（缓存命中）骨架屏 → 翻译完成 → 阅读历史弹窗（品牌按钮打开、当前文章第一、关闭、点当前条目保持页面）→ 点击查词（词典释义、音标、来源行「离线词典 · 高中 / 托福」、3 条词典例句与「离线词典 · 可朗读 · 点 ☆ 收藏」）→ 单词高亮 → 换一批（词典例句用尽后由对话模型续写 2 条，词典释义 / 音标 / 来源行保留，校验不复用原文）→ 例句播放/播完复位 → 收藏例句 → 加入生词本 → 生词本抽屉（生词 / 收藏例句两个标签页、方向键切换）→ 收藏页不含原文 → 取消收藏与再从生词条目收藏 → **词汇分类学习**（按钮徽标 21、模态与 `closedby`、四个标签页初始状态、统计 21 / 41 / 35、41 组默认展开前 2 组、`summary` 内无标题、展开第三组、角色筛选、标记已掌握与 `localStorage`、从分类面板加入 / 移出生词本并校验语境句、定位译文行并关闭面板、方向键 / `Home` / `End` 切换标签页、词库 375 项、按单词与中文释义搜索、后缀筛选、词库内掌握切换、闪卡显示答案 / 认识了 / 再想想、小测作答 / 反馈 / 下一题 / 累计统计 / 重置、关闭按钮回焦、`Esc` 与点外关闭）→ 长按查词 → `Esc` 关闭并清高亮 → 点页面空白处与点正文里非英文的文字都能关闭单词卡（点另一个英文词则切换）→ 单词卡的词根词缀拆解（`divided → divide`）→ 屈折词卡（`starkly → 原形 stark · 托福`、短语 `stark effect`、词典批次，换一批翻到下一批 3 条）→ 一键阅读 → 行高亮 → 停止 → 换音色（打开自定义音色菜单、确认在视口内且当前音色带勾、点 Edwin 后菜单关闭且按钮显示 Edwin）→ 停止翻译 → 返回首页后分类状态复位 → 深色 → 移动端点词（词典数据）与生词本 / 收藏例句抽屉、移动端词汇分类抽屉与词库、移动端模型设置抽屉、移动端阅读历史抽屉（两次点击清空 → 空状态）、移动端朗读栏单行且滚动后仍保持约 55px、移动端音色菜单在屏内打开且 `Esc` 关闭、移动端单词卡头部 × 在正文滚动后位置不变、点空白关闭单词卡 → 英文原文页，并断言控制台无报错。
@@ -264,7 +279,7 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 ## 已知限制
 
 - 只做**中 → 英**；英文页面直接朗读原文，不做反向翻译。
-- 抓不到 JS 渲染的 SPA（与 webxtract 一致），需要先渲染成静态 HTML。
+- 完全由脚本渲染的页面（如微博头条文章、部分 SPA）抓不到，需要先渲染成静态 HTML；带人机验证的站点（36氪 WAF、今日头条）或 403 站点（豆瓣）只能给出提示，知乎等限流站点偶尔会 403。
 - 图片、表格结构不保留，正文按句切成纯文本行。
 - 首行翻译前要等模型加载（1.8B 约 2 s），期间只有骨架屏。
 - 400 行上限、每行 150 字，是朗读体验与延迟的折中。
@@ -283,7 +298,8 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 ## 目录
 
 - `server.mjs` — HTTP 服务（静态资源 + 接口 + 磁盘缓存）
-- `lib/extract.js` — 抓取、编码识别、`webxtract` 正文抽取、URL 校验
+- `lib/extract.js` — 抓取、编码识别、多候选正文抽取（webxtract text / document、微信、JSON-LD、容器、密度回退）、备选 URL 与移动 UA 重试、URL 校验
+- `lib/extract-core.js` — 抽取辅助纯函数（与 App 共用）：实体解码、`htmlToText`、`markdownText`、拦截页识别、`fallbackUrls`、`weixinContent`、`jsonLdArticleBody`、`containerTexts`、`readabilityText`、`htmlTitle`
 - `lib/text.js` — 分句/分行/语言判断
 - `lib/dict.js` — 离线词典：启动时读入 `data/ev/dict.json`，`lookupDict()`（精确 + 屈折还原）、`getDictInfo()`
 - `lib/roots.js` — 词根词缀：cigen 数据清洗与索引、屈折还原（`baseCandidates()`，离线词典也用）、`lookupRoot()`、`classifyLines()`、`getRootLibrary()`
@@ -296,5 +312,5 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 - `lib/tts.js` — 复用 mesm-tts 引擎，WAV 编码，音色表
 - `public/` — `index.html` / `style.css` / `app.js`（零依赖，原生 ES 模块）
 - `data/` — 运行时数据：`settings.json`（模型来源，API Key 仅存于此）、`words.json`（查词/例句缓存）、`vocab.json`（生词本）、`favorites.json`（收藏例句，不含原文）、`history.json`（阅读历史）；`cigen/`（词根词缀原始数据 `roots_affixes.json`、`LICENSE`、`SOURCE.md`，只读）；`ev/`（离线词典：`raw/*.jsonl` 7 个词库原始文件、`dict.json` 合并清洗结果、`LICENSE`、`UPSTREAM-README.md`、`SOURCE.md`）
-- `test-server.mjs`、`tests/browser-test.mjs` — 冒烟与端到端测试
+- `test-extract.mjs`、`test-server.mjs`、`tests/browser-test.mjs` — 抓取管线单元 / 夹具测试、冒烟与端到端测试
 - `out/` — 测试产物（样例文档、TTS 样例、截图；`09-word-card`、`09b-word-card-roots`、`09c-word-card-dictionary`、`10-vocab`、`11-word-card-mobile`、`12-vocab-mobile`、`13-favorites`、`14-favorites-mobile` 为查词（`09` 词典释义 + 模型续写例句，`09b` 词根词缀拆解，`09c` 屈折词卡：原形 / 短语 / 词典例句）、生词本与收藏例句；`15-settings-ollama`、`16-settings-openai`、`16b-settings-openai-thinking`、`17-hero-openai`、`18-settings-mobile` 为模型设置，其中 `16b` 为滚动到底部的关闭思考 / 流式输出选项；`19-classify-article`、`20-classify-library`、`21-classify-flash`、`22-classify-quiz`、`23-classify-mobile`、`24-classify-library-mobile` 为词汇分类学习的四个标签页与移动端抽屉）

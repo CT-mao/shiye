@@ -1,13 +1,34 @@
-// Fetch a web page and extract its main article text with webxtract (browser build, zero network of its own).
-// App port of reader/lib/extract.js: the HTTP request goes through the platform adapter (CapacitorHttp on device).
+// Fetch a web page and extract its main article text (browser build, zero network of its own).
+// App port of reader/lib/extract.js: the HTTP request goes through the platform adapter (CapacitorHttp on device),
+// the extraction steps and their helpers are shared with the reader server (reader/lib/extract-core.js).
+//   1. webxtract's fast path (model-based article detection)
+//   2. fallbacks for pages it cannot read: document mode (rich), WeChat's embedded body, JSON-LD
+//      articleBody, article-like containers, and a Readability-style density pass over the raw HTML
+//   3. a clear error when the site shows an anti-bot wall, a login wall or a "deleted" notice
 import { extract } from 'webxtract'
 import { splitLines, detectLang } from './text.js'
 import { httpBytes } from '../platform.js'
+import {
+  textSize,
+  htmlToText,
+  markdownText,
+  visibleText,
+  pageObstacle,
+  fallbackUrls,
+  weixinContent,
+  jsonLdArticleBody,
+  readabilityText,
+  containerTexts,
+  htmlTitle,
+} from '../../../reader/lib/extract-core.js'
 
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36'
+const UA_MOBILE =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36'
 
-const MAX_HTML_BYTES = 6 * 1024 * 1024
+const MAX_HTML_BYTES = 10 * 1024 * 1024
+const MIN_TEXT_SIZE = 12
 
 export function normalizeUrl(input) {
   let raw = String(input || '').trim()
@@ -49,59 +70,146 @@ function decodeBody(buf, contentType) {
   }
 }
 
+// Best text of one page: { text, lines, truncated, size, extractor, title, authors, publishedAt } or null.
+async function extractArticle(html, finalUrl) {
+  const push = (list, text, extractor) => {
+    const { lines, truncated } = splitLines(text || '')
+    if (!lines.length) return null
+    const joined = lines.join('\n')
+    const item = { text: joined, lines, truncated, size: textSize(joined), extractor }
+    list.push(item)
+    return item
+  }
+  const biggest = (list) => list.reduce((a, b) => (b.size > a.size ? b : a), list[0])
+
+  // 1. fast path: webxtract recognised an article
+  const page = await extract(html, { url: finalUrl, formats: ['text'], frontmatter: false })
+  const meta = { title: page.title, authors: page.authors || [], publishedAt: page.publishedAt }
+  const fast = []
+  push(fast, page.bodyText, 'text')
+  if (fast.length && page.isArticle && biggest(fast).size >= 80) return { ...biggest(fast), ...meta }
+
+  // 2. document mode: best-effort body of pages the article model rejects
+  const rich = await extract(html, { url: finalUrl, formats: ['text', 'markdown'], frontmatter: false })
+  meta.title ||= rich.title
+  if (!meta.authors.length) meta.authors = rich.authors || []
+  meta.publishedAt ||= rich.publishedAt
+  // markdown (not bodyText) so that link-only lines and image lines can be dropped; a short article
+  // the model did recognise keeps its text-mode body, which is the only one that includes the title
+  const document = []
+  if (page.isArticle && fast.length) push(document, page.bodyText, 'text')
+  push(document, markdownText(rich.markdown), 'markdown')
+
+  // 3. clean candidates: site-specific bodies, JSON-LD, density pass, containers
+  const clean = []
+  const wx = weixinContent(html)
+  if (wx) push(clean, htmlToText(wx), 'weixin')
+  const ld = jsonLdArticleBody(html)
+  if (ld) push(clean, ld, 'jsonld')
+  if (!clean.length || biggest(clean).size < 300) push(clean, readabilityText(html), 'readability')
+
+  const doc = document.length ? biggest(document) : null
+  // containers only when document mode came up empty: their text may include page furniture
+  if (!doc || doc.size < 40) for (const c of containerTexts(html).slice(0, 2)) push(clean, c.text, 'container')
+
+  // a site body / JSON-LD / container wins over document mode unless it is a small fragment of it;
+  // the density pass has to be clearly bigger, since on short pages it tends to find the byline block
+  let chosen = doc
+  for (const c of clean.sort((a, b) => b.size - a.size)) {
+    if (c.size >= 20 && (!doc || c.size >= doc.size * (c.extractor === 'readability' ? 1.2 : 0.5))) {
+      chosen = c
+      break
+    }
+  }
+  if (!chosen || chosen.size < MIN_TEXT_SIZE) return null
+  meta.title ||= htmlTitle(html)
+  return { ...chosen, ...meta }
+}
+
 export async function fetchArticle(inputUrl, { signal, timeoutMs = 25000 } = {}) {
   const url = normalizeUrl(inputUrl)
   const t0 = performance.now()
+  const deadline = Date.now() + timeoutMs
+  const targets = [{ url, mobile: false }, ...fallbackUrls(url).map((u) => ({ url: u, mobile: false })), { url, mobile: true }]
 
-  let res
-  try {
-    res = await httpBytes(url, {
-      headers: {
-        'user-agent': UA,
-        accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
-      },
-      timeoutMs,
-      signal,
-    })
-  } catch (e) {
-    if (e?.name === 'AbortError' || signal?.aborted) throw e
-    const msg = e?.name === 'TimeoutError' ? '抓取超时，目标网站响应太慢' : `无法访问该链接（${e?.cause?.code || e?.message || 'network error'}）`
-    throw Object.assign(new Error(msg), { status: 502 })
-  }
-  if (!res.ok) {
-    throw Object.assign(new Error(`目标网站返回 HTTP ${res.status}`), { status: 502 })
+  let obstacle = null
+  let httpStatus = 0
+  let tooLarge = false
+  let notHtml = false
+  let networkError = null
+
+  for (const target of targets) {
+    const left = deadline - Date.now()
+    if (left < 1500) break
+    let res
+    try {
+      res = await httpBytes(target.url, {
+        headers: {
+          'user-agent': target.mobile ? UA_MOBILE : UA,
+          accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        },
+        timeoutMs: Math.min(left, 15000),
+        signal,
+      })
+    } catch (e) {
+      if (e?.name === 'AbortError' || signal?.aborted) throw e
+      networkError = e
+      continue
+    }
+    if (!res.ok) {
+      httpStatus = res.status
+      continue
+    }
+    const buf = res.bytes
+    if (buf.length > MAX_HTML_BYTES) {
+      tooLarge = true
+      break
+    }
+    const html = decodeBody(buf, res.headers['content-type'] || '')
+    if (!/<html|<body|<article|<p[\s>]/i.test(html)) {
+      notHtml = true
+      continue
+    }
+    const finalUrl = res.url || target.url
+    const wall = pageObstacle(html, visibleText(html))
+    if (wall) {
+      obstacle = wall
+      continue
+    }
+    const art = await extractArticle(html, finalUrl)
+    if (!art) continue
+
+    const site = new URL(finalUrl).hostname.replace(/^www\./, '')
+    const lang = detectLang(art.lines.slice(0, 30).join('\n'))
+    return {
+      url,
+      finalUrl,
+      site,
+      title: (art.title || '').trim() || new URL(finalUrl).hostname,
+      authors: art.authors || [],
+      publishedAt: art.publishedAt || null,
+      lang,
+      lines: art.lines,
+      truncated: art.truncated,
+      extractor: art.extractor,
+      ms: Math.round(performance.now() - t0),
+    }
   }
 
-  const type = res.headers['content-type'] || ''
-  const buf = res.bytes
-  if (buf.length > MAX_HTML_BYTES) {
-    throw Object.assign(new Error('页面过大（超过 6 MB），暂不支持'), { status: 413 })
+  const fail = (message, status) => Object.assign(new Error(message), { status })
+  if (obstacle?.kind === 'login') throw fail('该页面需要登录后才能查看，暂时无法读取正文', 422)
+  if (obstacle?.kind === 'gone') throw fail('该页面内容已失效或被删除', 422)
+  if (obstacle) throw fail('目标网站拦截了自动抓取（需要浏览器验证），暂时无法读取正文', 422)
+  if (tooLarge) throw fail('页面过大（超过 10 MB），暂不支持', 413)
+  if (httpStatus) {
+    const hint = httpStatus === 403 || httpStatus === 429 || httpStatus === 503 ? '（可能被反爬拦截）' : ''
+    throw fail(`目标网站返回 HTTP ${httpStatus}${hint}`, 502)
   }
-  const html = decodeBody(buf, type)
-  if (!/<html|<body|<article|<p[\s>]/i.test(html)) {
-    throw Object.assign(new Error('该链接不是网页（可能是文件或图片）'), { status: 415 })
-  }
-
-  const finalUrl = res.url || url
-  const page = await extract(html, { url: finalUrl, formats: ['text'], frontmatter: false })
-  const { lines, truncated } = splitLines(page.bodyText || '')
-  if (!lines.length || (page.isArticle === false && lines.length < 3)) {
-    throw Object.assign(new Error('没有从这个页面里抽到正文（可能是需要登录或由脚本渲染的页面）'), { status: 422 })
-  }
-
-  const site = new URL(finalUrl).hostname.replace(/^www\./, '')
-  const lang = detectLang(lines.slice(0, 30).join('\n'))
-  return {
-    url,
-    finalUrl,
-    site,
-    title: (page.title || '').trim() || new URL(finalUrl).hostname,
-    authors: page.authors || [],
-    publishedAt: page.publishedAt || null,
-    lang,
-    lines,
-    truncated,
-    ms: Math.round(performance.now() - t0),
-  }
+  if (notHtml) throw fail('该链接不是网页（可能是文件或图片）', 415)
+  const msg =
+    !networkError || networkError.name === 'TimeoutError'
+      ? '抓取超时，目标网站响应太慢'
+      : `无法访问该链接（${networkError.cause?.code || networkError.message || 'network error'}）`
+  throw fail(msg, 502)
 }

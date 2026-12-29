@@ -15,7 +15,7 @@ app/
 │  ├─ storage.js         MemoryStorage（测试用）
 │  ├─ storage-sqlite.js  SqliteStorage（@capacitor-community/sqlite）
 │  ├─ assets.js          打包资源定位 / 加载
-│  ├─ core/              从 reader/lib 移植的浏览器版：settings translate words text extract dict roots read config tts
+│  ├─ core/              从 reader/lib 移植的浏览器版：settings translate words text extract dict roots read config tts（extract.js 的抽取辅助直接导入 ../../../reader/lib/extract-core.js）
 │  └─ tts/               worker.js（静态 module worker，不打包）+ espeak.mjs（离线 eSpeak）
 ├─ vendor/               phonemizer-1.2.1.js（离线 eSpeak NG，见 vendor/README.md）
 ├─ scripts/
@@ -26,7 +26,7 @@ app/
 ├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android / iOS 原生语音，见 native/README.md）
 ├─ test-local-api.mjs    Node 测试：本地 API（95 项；桌面服务在线时逐字段比对）
 ├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（59 项）
-├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（58 项；开测前快照、结束后还原手机数据）
+├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（59 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
 └─ ios/                  cap add ios 生成的工程（App/App/NeuTtsPlugin.swift、Info.plist 与 AppIcon 已备好；SPM 链接由 macOS / CI 上 cap sync 完成）
@@ -48,6 +48,8 @@ npm run build        # 产出 dist/（约 0.3 s）
 npm run test:api     # 95 项
 npm run test:browser # 59 项（需 Ollama 在线；否则会跳过相关用例）
 ```
+
+抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；夹具测试在根目录 `node reader/test-extract.mjs`（61 项）。
 
 ## Android：构建 APK
 

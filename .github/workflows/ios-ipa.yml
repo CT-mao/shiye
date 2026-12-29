@@ -19,6 +19,7 @@ on:
     paths:
       - 'app/**'
       - 'reader/public/**'
+      - 'reader/lib/extract-core.js'
       - 'reader/data/ev/dict.json'
       - 'reader/data/cigen/roots_affixes.json'
       - 'mesm-tts/fetch-web.mjs'

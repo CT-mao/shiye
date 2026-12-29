@@ -67,7 +67,7 @@
 | `src/core/translate.js` | Hunyuan-MT / OpenAI 兼容翻译，分批 + 行号回填 + 失败拆分重试 |
 | `src/core/words.js` | 离线词典优先查词、Hunyuan-MT 回退、例句（词典优先 → 对话模型续写）、生词本、收藏、`removeWord` |
 | `src/core/dict.js` / `roots.js` | `initDict()` / `initRoots()` 异步加载打包 JSON；查词、拆解、分类（纯内存） |
-| `src/core/extract.js` / `read.js` / `text.js` | webxtract 浏览器版抽正文、分句成行、`startRead()` 流式翻译与文章缓存 |
+| `src/core/extract.js` / `read.js` / `text.js` | webxtract 浏览器版 + 多候选抽取（与桌面共用 `reader/lib/extract-core.js`）、分句成行、`startRead()` 流式翻译与文章缓存 |
 | `src/core/tts.js` + `src/tts/worker.js` | 音色列表与 TTS Worker 客户端；worker 内按音色选引擎 |
 | `scripts/build.mjs` | 产出 `dist/`（bundle、页面、数据、TTS、NOTICE） |
 | `scripts/android-build.mjs` | 调用 `gradlew`（自动补 `ANDROID_HOME`、`JAVA_HOME`、镜像 init 脚本） |
@@ -158,7 +158,7 @@
 
 ## 8. 当前进度（2026-12-29）
 
-- **自动化测试全绿**：`app/test-local-api.mjs` 95 · `app/test-browser.mjs` 59 · `app/test-device.mjs` 59（Pixel 8 / Android 14 / WebView 158）· `reader/test-server.mjs` 191 · `reader/tests/browser-test.mjs` 170。
+- **自动化测试全绿**：`app/test-local-api.mjs` 95 · `app/test-browser.mjs` 59 · `app/test-device.mjs` 59（Pixel 8 / Android 14 / WebView 158）· `reader/test-extract.mjs` 61 · `reader/test-server.mjs` 191 · `reader/tests/browser-test.mjs` 170。
 - **NeuTTS Mini 1 接入 Android**（已完成）：`app/native/`（JNI + 说明）、`NeuTtsPlugin.java` / `NeuTtsNative.java`、`tts.js` 的 5 个 Neu 音色、`assets/neutts/` 资产与许可、`build.mjs` 的 NOTICE 段；Actions `CT-mao/shiye-neutts-android` run 52444003834 产出 `libneutts.so` / `libneuttsjni.so` / `neutts-data/`；APK 重新构建（约 150 MB）并安装到 Pixel 8，`test-device.mjs` 58 项全绿（见 §4）。
 - **iOS 未签名 IPA（已完成，CI）**：`.github/workflows/ios-ipa.yml` 在 `macos-15-intel` + Node 24 上依次完成根 `npm ci`、`node mesm-tts/fetch-web.mjs`（592 个文件 / 71.0 MB）、`app` 的 `npm ci` + `npm run build`、`cap add ios` + `cap sync ios`、`ios-prepare.mjs`（Chrome 在 `/Applications/Google Chrome.app`）、`xcodebuild`（`CODE_SIGNING_ALLOWED=NO`）与打包，run 52448458570 成功，工件 `shiye-unsigned-ipa` 54.1 MB（`app/ios/App/shiye-unsigned.ipa`）。
 - **仓库推送**（已完成）：`D:\html解析` 根初始化为 git 仓库，推送到 public 仓库 `CT-mao/shiye`（`app/`、`reader/`、`mesm-tts/` 脚本与 `web-files.json`、`.github/`、根 `README.md` / `package.json` / `.gitignore`）；`mesm-tts/web/` 约 71 MB 不进仓库，由 `mesm-tts/fetch-web.mjs` 下载（Hugging Face 优先，回退 `hf-mirror.com`，校验大小），iOS workflow 在构建前运行根 `npm ci` + 该脚本（CI 实测 592 个文件、71.0 MB 下载成功）。`reader/data/settings.example.json` 为不含 Key 的模板；个人数据、`cache/`（含 token）、构建产物、模型二进制与 `.so` 均在 `.gitignore` 中。
@@ -168,6 +168,7 @@
 - **iOS 16 / 17 闪退修复 + 巨魔安装**（已完成，CI）：Xcode 16（iOS 18 SDK）构建的 SwiftUI App 硬链接 `SwiftUICore.framework`（仅 iOS 18+ 有），iOS 16 / 17 启动即 dyld 报 `Library not loaded: SwiftUICore` 闪退（Apple 已知 bug，ionic-team/capacitor#7667）。修复：App target 的 `OTHER_LDFLAGS` 加 `-weak_framework SwiftUICore`（`project.pbxproj` 已写入，`ios-prepare.mjs` 在工程重新生成时也会补），打包前对 `SQLCipher.framework` 与 `.app` 做 `codesign --force --sign -` ad-hoc 签名（二进制带 `LC_CODE_SIGNATURE`，巨魔 TrollStore 可安装）；工件仍是 `shiye-unsigned-ipa`（ad-hoc 签名，无开发者证书）。用脚本核对 IPA：主程序有 `LC_CODE_SIGNATURE`、`SwiftUICore` 为弱链接（`LC_LOAD_WEAK_DYLIB`）、`_CodeSignature` 存在。CI run 52457919450 成功，工件 `shiye-unsigned-ipa` 54.2 MB，已下载核对并更新 `app/out/shiye-unsigned.ipa`。
 - **iOS 16.6 WebView 样式修复**（已完成，真机 iOS 16.6.1 反馈）：① 主题的 `light-dark()`（Safari 17.5+）在 iOS 16 上无效，所有颜色变量失效导致页面「没有任何样式」——`style.css` 现在先给纯浅色值，再在 `@supports (color: light-dark(#000, #fff))` 里用 `light-dark()`，没有它的浏览器由 `@supports not` + `prefers-color-scheme: dark` 与 `[data-theme="dark"]` 切暗色（4 处 `box-shadow` 同理）；② Popover API（iOS 17+）缺失时 `#voice-menu` 是常驻的普通 `div`——`@supports not selector(:popover-open)` 下默认 `display: none`，由 `app.js` 已有的 `.is-open` 回退打开（`#word-pop` 是 `<dialog popover>`，无需改）；③ iOS App 的 WKWebView 全屏导致顶栏「设置」与状态栏重叠——`ios-prepare.mjs` 给 App 的 `public/index.html` 的 viewport 加 `viewport-fit=cover`（共享的 `reader/public/index.html` 不动），`app/src/main.js` 在 `<html>` 上加 `plt-ios`，`style.css` 只在 `.plt-ios` 下用 `env(safe-area-inset-*)`（`--safe-*`）给顶栏、吸顶阅读栏、底部弹层、页脚与 toast 留出状态栏 / Home 指示条位置（Android 由 Capacitor 原生处理 insets，`env()` 在那边会重复计算状态栏 51 px，实测后改为仅 iOS）。用无 `light-dark()` 的模拟样式表截图验证了浅色 / 暗色回退。CI run 52471249813（127.4 MB）已核对并更新 `app/out/shiye-unsigned.ipa`；之后的小改（≤720px 顶栏安全区、朗读跳过无英文行）等下一次统一构建。
 - **顺序朗读跳过没有英文文本的行**（已完成，用户反馈）：「一键阅读」读到没有英文的行（只有符号 / 数字 / 省略号等「trivial」行、仍是中文的作者名等）时，原来会在第一行 `state.en[i]` 为空处停下并显示「朗读暂停：第 N 行起还没翻译」，有文字的（如 NeuTTS 遇到「——」「拾页」）还会因合成失败弹出 toast 并中断。现在 `app.js` 的 `playFrom()` 用 `hasEnglish()`（含拉丁字母才算有英文）过滤：没有英文的行直接 `continue` 跳到下一行，不弹 toast、不暂停、不播报；自动续翻仍保留（`canAutoTranslate()`，无进展的 `stalled` 批次不再反复请求）；`prefetch()` 同样只预取有英文的行；结束时只显示「已读完 N 行 / 还没有可朗读的英文内容」。`reader/tests/browser-test.mjs` 新增 `/gap` 夹具文章（第 4 行是「……」）断言激活行序列 `[0,1,2,3,5,6]`（跳过 4）、无 toast、状态「已读完 7 行」（170 项）；`app/test-device.mjs` 用 MutationObserver 记录激活行与 toast，断言中文作者行被静默跳过（59 项）。
+- **网页内容获取优化**（已完成，用户反馈「有些网页拿不到任何数据」）：实测 webxtract v0.0.7 的 `formats:['text']` 是「文章快速路径」——模型判为不是文章时 `bodyText` 常为 `null`（新浪文章 0 字），而传 `formats:['text','markdown']` 的 document 模式对非文章页也能给出正文；反过来模型又会把验证页当文章（36氪 3 行「正在进行安全检测」）。新管线（`reader/lib/extract.js` 与 `app/src/core/extract.js` 同步，纯函数抽到 `reader/lib/extract-core.js` 两边共用）：桌面 UA 抓取 → 拦截页识别（`pageObstacle()`：WAF / Cloudflare / 头条挑战脚本 / 知乎验证元素、登录墙、已删除提示，只在页面几乎没有正文文字时判断，返回可读中文 422）→ webxtract text 快速路径（文章且 ≥80 字）→ document 模式 markdown（丢纯链接行与图片行）与微信 `cgiDataNew.content_noencode`、JSON-LD `articleBody`、文章容器（`#js_content` / `.post-content` / `[itemprop=articleBody]` 等，按「文字量 ×(1−链接占比)」排序）、Readability 风格密度回退的候选按 `textSize` 比较（站点正文 / JSON-LD / 容器不是 document 模式的一小段就优先；密度回退要 ≥1.2 倍才采用）→ 标题回退 `og:title` / `<title>`；接受短文章（≥12），不再因为 `isArticle=false` 或行数少就拒绝；备选链接（知乎专栏 / 回答 → `appview`，B 站专栏 → `read/mobile?id=`）与移动 UA 二次尝试，总超时 25 s、单次 ≤15 s，页面上限 6 → 10 MB；错误区分拦截 / 需登录 / 已删除（422）、过大（413）、非网页（415）、HTTP 非 2xx（502，403/429/503 附「可能被反爬拦截」）。实测（`cache/diag-coverage.mjs`）：新浪、凤凰、虎嗅、IT之家、少数派、量子位、爱范儿、博客园、雷锋网、界面、163、新华、钛媒体、简书、搜狐、腾讯、联合早报、ruanyifeng.com、The Verge、B 站专栏等均可抽取；36氪 / 今日头条 / 豆瓣 / 知乎限流仍无法抓取，但给出明确原因。新增 `reader/test-extract.mjs`（61 项：纯函数 + 9468 端口夹具 + 桩 fetch，含无 `AbortSignal.any` 的 iOS 16 WebKit 路径）；`test-server.mjs` 的测试端口被占用时自动顺延（本次 9464 被其它程序占用）。APK 与 IPA 待下一次统一构建。
 - **朗读栏紧凑**（已完成）：≤720px 下 `.reader-bar` 单行 `[▶ 一键阅读] [词汇分类(图标+徽标)] [音色]`，约 55px 高，滚动后仍贴顶只占很少空间；状态文字改为栏底 3px 进度条（`reader-status-text` 隐藏但仍供测试读取），翻译中出现「停止翻译」时临时隐藏分类按钮；`.line` 增加 `scroll-margin-top` 避免高亮行被栏遮住。
 - **音色自定义菜单**（已完成）：去掉原生 `<select id="voice">`（系统弹层不跟纸感主题、各平台长相不一），改为朗读栏里的胶囊按钮 `#voice-btn`（波形图标 + 衬线音色名 `#voice-name` + 箭头）+ `popover="auto"` 菜单 `#voice-menu`（`role="listbox"`，宽屏两列 / 窄屏单列）：按「内置音色 / NeuTTS Mini 1」分组，每项 `role="option"`（id `voice-opt-<id>`、`data-voice`）含字母徽标、音色名、`女声/男声 · US/UK/CN · 中文风格词` 与选中勾；`app.js` 的 `positionVoiceMenu()` 按按钮 `getBoundingClientRect()` 定位（右对齐、下方不足则向上、高度夹在视口内，滚动 / 缩放跟随），`toggle` 同步 `aria-expanded`，键盘 ↑/↓/`Home`/`End`/`Esc`，选中后停朗读、切换 `state.voice`、清音频 URL、提示「音色已切换为 X」，状态栏用 `voiceNameOf()`。桌面、App 与真机测试均改为断言菜单（项数不变：10 / 15）。
 - **单词弹窗**（已完成）：`#word-pop` 改为纵向 flex，头部（单词 / 音标 / ×）固定、正文包进 `.wp-body` 独立滚动，× 始终在右上角；点页面任意空白处或正文里非英文的文字都会关闭卡片（修复了原先检查 `.is-open` 类导致 Popover API 下不生效的问题，并用 `composedPath()` 判断点击是否落在卡片内），点另一个英文单词则切换到那个词。
@@ -185,13 +186,14 @@
 
 | 套件 | 覆盖 | 运行 |
 |---|---|---|
+| `reader/test-extract.mjs` | 抓取 / 正文抽取管线（reader 与 App 共用 `reader/lib/extract-core.js`）：辅助函数、拦截页识别、微信 / JSON-LD / 容器 / 密度回退、备选 URL 与移动 UA 重试（本地夹具 + 桩 fetch，不访问外网） | `node reader/test-extract.mjs` |
 | `reader/test-server.mjs` | 桌面服务端全部路由（mock 模型，不依赖 Ollama） | `node reader/test-server.mjs` |
 | `reader/tests/browser-test.mjs` | 桌面版界面端到端（需 8081 服务 + Ollama） | `node reader/tests/browser-test.mjs` |
 | `app/test-local-api.mjs` | App 本地 API；桌面服务在线时逐字段比对响应 | `cd app && npm run test:api` |
 | `app/test-browser.mjs` | 真实 `dist/` 在 headless Chrome 里的全流程（桥接、词典、设置含学习难度、抓取 + 分批懒翻译与滚动续翻、阅读历史、音色自定义菜单、词卡固定头部与点空白关闭、生词本、收藏、分类、TTS、朗读） | `cd app && npm run build && npm run test:browser` |
 | `app/test-device.mjs` | 真机 / 模拟器上的已安装 App：原生网络栈、分批懒翻译（首批 10 行、滚动续翻、停止后点哨兵继续）、SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、WebView 内的 TTS worker、NeuTTS 原生合成（`arm64-v8a` 设备：插件状态 + Amelia / Wei 各一段 WAV；其他 ABI 跳过）、朗读、单行朗读栏、音色自定义菜单、阅读历史弹窗、无控制台错误 | `cd app && npm run test:device` |
 
-保留端口：桌面服务端测试 9460（主）/ 9461–9464（子进程）、桌面浏览器 9444/9455/9456/9445、App 浏览器 9465/9466/9446、设备测试 9467/9222。Ollama 未运行时，`test-local-api.mjs` 会跳过 4 项依赖模型的用例。
+保留端口：抓取管线测试 9468、桌面服务端测试 9460（主）/ 9461–9464（子进程，被占用时自动顺延）、桌面浏览器 9444/9455/9456/9445、App 浏览器 9465/9466/9446、设备测试 9467/9222。Ollama 未运行时，`test-local-api.mjs` 会跳过 4 项依赖模型的用例。
 
 ## 10. 后续可选
 

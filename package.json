@@ -8,6 +8,7 @@
     "reader": "node reader/server.mjs --port 8081",
     "tts:fetch": "node mesm-tts/fetch-web.mjs",
     "test:reader": "node reader/test-server.mjs",
+    "test:extract": "node reader/test-extract.mjs",
     "test:app": "npm --prefix app run test:api"
   },
   "dependencies": {

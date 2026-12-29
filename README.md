@@ -45,13 +45,14 @@ npm run test:browser     # 59 项：headless Chrome 跑真实 dist/
 
 | 命令 | 范围 | 项数 |
 | --- | --- | --- |
+| `node reader/test-extract.mjs` | 抓取 / 正文抽取管线：辅助函数、挑战页与登录页识别、微信 / JSON-LD / 容器 / 密度回退、备选 URL 与移动 UA 重试（本地夹具，不访问外网） | 61 |
 | `node reader/test-server.mjs` | 桌面服务：抓取、翻译流、懒翻译、词典、词根、TTS、设置 | 191 |
 | `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 170 |
 | `npm --prefix app run test:api` | App 进程内本地 API（Node） | 95 |
 | `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程 | 59 |
 | `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 59 项） | 59 |
 
-各套件会自己起所需端口（9460–9467 等）；设备测试会重启 App，测试期间不要操作手机。
+各套件会自己起所需端口（9460–9468 等，被占用时自动顺延）；设备测试会重启 App，测试期间不要操作手机。
 
 ## 许可与署名
 

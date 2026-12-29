@@ -12,13 +12,32 @@ import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 
+// Preferred test ports are 9460–9464; anything else on the machine may already hold one of them
+// (another dev server, an editor, ...), so fall back to the next free port.
+async function freePort(preferred) {
+  const tryListen = (port) =>
+    new Promise((resolve) => {
+      const s = createServer()
+      s.once('error', () => resolve(0))
+      s.listen(port, '127.0.0.1', () => {
+        const p = s.address().port
+        s.close(() => resolve(p))
+      })
+    })
+  for (let p = preferred; p < preferred + 20; p++) {
+    const got = await tryListen(p)
+    if (got) return got
+  }
+  return tryListen(0)
+}
+
 let BASE = (process.argv[2] || '').replace(/\/$/, '')
 const OUT = fileURLToPath(new URL('./out/', import.meta.url))
 await mkdir(OUT, { recursive: true })
 let mainProc = null
 let MAIN_DATA = ''
 if (!BASE) {
-  const PORT = 9460
+  const PORT = await freePort(9460)
   BASE = `http://127.0.0.1:${PORT}`
   MAIN_DATA = await mkdtemp(join(tmpdir(), 'shiye-main-'))
   mainProc = spawn(process.execPath, ['server.mjs', '--port', String(PORT)], {
@@ -541,7 +560,7 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
 // no chat model available -> 503 with a readable message (second instance with an env override).
 // An isolated data dir keeps the store empty, so the dictionary / MT fallback paths are fresh here.
 {
-  const port = 9461
+  const port = await freePort(9461)
   const tmpData = await mkdtemp(join(tmpdir(), 'shiye-nochat-'))
   const child = spawn(process.execPath, ['server.mjs', '--port', String(port)], {
     cwd: fileURLToPath(new URL('.', import.meta.url)),
@@ -583,9 +602,9 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
 // ---- OpenAI-compatible provider (isolated child server + mock upstream) ----
 {
   const MOCK_KEY = 'sk-test-secret-1234'
-  const MOCK_PORT = 9464
-  const FIX_PORT = 9463
-  const CHILD_PORT = 9462
+  const MOCK_PORT = await freePort(9464)
+  const FIX_PORT = await freePort(9463)
+  const CHILD_PORT = await freePort(9462)
   const mockState = { requests: [], delay: 0 }
   const mock = createServer(async (req, res) => {
     const send = (status, obj) => {
