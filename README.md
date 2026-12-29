@@ -45,7 +45,7 @@ npm run test:browser     # 59 项：headless Chrome 跑真实 dist/
 
 | 命令 | 范围 | 项数 |
 | --- | --- | --- |
-| `node reader/test-extract.mjs` | 抓取 / 正文抽取管线：辅助函数、挑战页与登录页识别、微信 / JSON-LD / 容器 / 密度回退、备选 URL 与移动 UA 重试（本地夹具，不访问外网） | 61 |
+| `node reader/test-extract.mjs` | 抓取 / 正文抽取管线：辅助函数、挑战页与登录页识别、微信 / JSON-LD / 容器 / 密度回退、备选 URL 与移动 UA 重试（本地夹具，不访问外网） | 69 |
 | `node reader/test-server.mjs` | 桌面服务：抓取、翻译流、懒翻译、词典、词根、TTS、设置 | 191 |
 | `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 170 |
 | `npm --prefix app run test:api` | App 进程内本地 API（Node） | 95 |

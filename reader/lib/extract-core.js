@@ -109,6 +109,92 @@ export function markdownText(md) {
   return out.join('\n')
 }
 
+/* ---------- docsify docs sites ---------- */
+
+// docsify sites (GitHub Pages docs, window.$docsify + docsify.min.js) ship an empty shell; their script
+// loads the markdown page named by the hash route: #/docs/1.信息化发展 -> docs/1.信息化发展.md,
+// #/ -> README.md. Returns the candidate markdown URLs (best first), or [] for any other page.
+export function docsifyUrls(pageUrl, html) {
+  const src = String(html || '')
+  if (!/\$docsify\s*=|docsify(?:\.min)?\.js/i.test(src)) return []
+  let u
+  try {
+    u = new URL(pageUrl)
+  } catch {
+    return []
+  }
+  const at = src.search(/\$docsify\s*=\s*\{/)
+  const end = at < 0 ? -1 : src.indexOf('</script>', at)
+  const cfg = at < 0 ? '' : src.slice(at, end < 0 ? src.length : end)
+  const opt = (name) => {
+    const m = new RegExp(`\\b${name}\\s*:\\s*['"\`]([^'"\`]+)['"\`]`).exec(cfg)
+    return m ? m[1] : ''
+  }
+  const root = opt('basePath')
+    ? new URL(opt('basePath').replace(/^\/?/, '/'), u.origin)
+    : new URL(u.pathname.replace(/[^/]*$/, ''), u.origin)
+  let route = (u.hash || '').replace(/^#!?/, '').split('?')[0]
+  try {
+    route = decodeURIComponent(route)
+  } catch {
+    /* keep the raw route */
+  }
+  let file
+  if (!route || route === '/') file = opt('homepage') || 'README.md'
+  else {
+    file = route.replace(/^\/+/, '')
+    if (file.endsWith('/')) file += opt('homepage') || 'README.md'
+  }
+  if (!file) return []
+  if (/\.(?:md|markdown|html?)$/i.test(file)) return [new URL(file, root).href]
+  return [new URL(file + '.md', root).href, new URL(file + '/README.md', root).href]
+}
+
+// Markdown of a docs page -> plain text, one block per line: frontmatter, images, table rules and
+// formatting marks removed; links reduced to their text; code blocks kept as plain lines.
+export function markdownToText(md) {
+  const src = String(md || '')
+    .replace(/\r/g, '')
+    .replace(/^---\n[\s\S]*?\n---\n/, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+  const out = []
+  let fence = false
+  for (const raw of src.split('\n')) {
+    if (/^\s*(```|~~~)/.test(raw)) {
+      fence = !fence
+      continue
+    }
+    let line = raw.trim()
+    if (!line) continue
+    if (fence) {
+      out.push(line)
+      continue
+    }
+    if (/^[-*_]{3,}$/.test(line) || /^\[toc\]$/i.test(line)) continue
+    if (line.includes('-') && /^\|?[\s:|-]+\|?$/.test(line)) continue // table rule row
+    if (line.startsWith('|') && line.endsWith('|')) {
+      line = line.slice(1, -1).split('|').map((c) => c.trim()).filter(Boolean).join(' ')
+    }
+    line = line
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/<(https?:\/\/[^>]+)>/g, '$1')
+      .replace(/^#{1,6}\s+/, '')
+      .replace(/^>\s?/, '')
+      .replace(/^[-*+]\s+(\[[ xX]\]\s+)?/, '')
+      .replace(/^\d+[.)]\s+/, '')
+      .replace(/(\*\*|__)(.+?)\1/g, '$2')
+      .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2')
+      .replace(/~~(.+?)~~/g, '$1')
+      .replace(/`([^`]*)`/g, '$1')
+      .replace(/<[^>]+>/g, '')
+      .trim()
+    if (!line) continue
+    out.push(decodeEntities(line))
+  }
+  return out.join('\n')
+}
+
 /* ---------- anti-bot / login / gone pages ---------- */
 
 const BLOCK_HTML = [

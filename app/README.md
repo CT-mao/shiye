@@ -49,7 +49,7 @@ npm run test:api     # 95 项
 npm run test:browser # 59 项（需 Ollama 在线；否则会跳过相关用例）
 ```
 
-抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；夹具测试在根目录 `node reader/test-extract.mjs`（61 项）。
+抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；夹具测试在根目录 `node reader/test-extract.mjs`（69 项）。
 
 ## Android：构建 APK
 

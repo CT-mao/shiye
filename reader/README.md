@@ -153,7 +153,8 @@ node reader/server.mjs --port 8081
 - webxtract 的 text 模式是快速路径：模型判定是文章且正文 ≥80 字就直接用。
 - 否则再跑 document 模式（markdown，丢掉纯链接行与图片行），并与微信 `window.cgiDataNew.content_noencode`、JSON-LD `articleBody`、文章容器（`#js_content`、`.post-content`、`[itemprop=articleBody]` 等，按文字量减去链接占比排序）以及 Readability 风格密度回退的候选按 `textSize`（汉字数 + 英文单词数）比较：站点正文 / JSON-LD / 容器只要不是 document 模式的一小段就优先，密度回退要明显更大才采用（短页上它容易只找到署名块）。
 - 标题回退到 `og:title` / `<title>`；短文章也接受（≥12），不再因为模型没判成文章就丢掉。
-- 错误：拦截页 / 登录墙 / 已删除 `422`，页面过大 `413`，非网页 `415`，HTTP 非 2xx `502`（403 / 429 / 503 附带「可能被反爬拦截」），网络错误 `502`，超时 `502`。
+- **docsify 文档站**（`window.$docsify` + `docsify.min.js`，如 GitHub Pages 上的 `Info-System-PMP`）：页面本身只有 `<div id="app"></div>`，正文由脚本按 `#/路由` 加载 markdown 文件（`#/docs/1.信息化发展` → `docs/1.信息化发展.md`，`#/` → `README.md`，兼容 `basePath` / `homepage`）。抽取不到正文时按路由去取 markdown，转成纯文本（标题取首个 `#` 标题），`extractor: 'docsify'`；路由对应的文件 404（站点本身显示 Not found）返回 `422`「该页面在站点上不存在（HTTP 404）」。响应 URL 不带 `#` 路由，所以路由取自请求链接。
+- 错误：拦截页 / 登录墙 / 已删除 `422`，页面正常返回但抽不到正文（纯脚本渲染的空壳页，如 NewsNow）`422`「没有从这个页面里抽到正文」，docsify 路由不存在 `422`，页面过大 `413`，非网页 `415`，HTTP 非 2xx `502`（403 / 429 / 503 附带「可能被反爬拦截」），网络错误 `502`，超时 `502`（只在整个页面一次都没拿到时才报超时）。
 
 纯函数都在 `lib/extract-core.js`（无网络、无 DOM），App 的 `app/src/core/extract.js` 直接复用同一份，两边行为一致。
 
@@ -253,7 +254,7 @@ node reader/server.mjs --port 8081
 ## 测试
 
 ```powershell
-node reader/test-extract.mjs         # 抓取 / 正文抽取管线：辅助函数、挑战页 / 登录页 / 已删除页识别、微信 cgiDataNew 解码、JSON-LD、容器与密度回退、备选 URL 与移动 UA 重试（本地夹具 + 桩 fetch，不访问外网）（61 项）
+node reader/test-extract.mjs         # 抓取 / 正文抽取管线：辅助函数、挑战页 / 登录页 / 已删除页识别、微信 cgiDataNew 解码、JSON-LD、容器与密度回退、备选 URL 与移动 UA 重试（本地夹具 + 桩 fetch，不访问外网）（69 项）
 node reader/test-server.mjs          # 服务端：配置、静态资源、NDJSON 流、分批懒翻译、缓存、TTS、离线词典、查词/例句/生词本/收藏例句、阅读历史、词根词缀库/查词/分类、模型设置、学习难度、OpenAI 兼容 mock（含关闭思考探测/流式 SSE）、错误码（191 项）
 node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含分批懒翻译与滚动续翻、停止/继续、朗读自动续翻、朗读跳过没有英文文本的行（不提示不暂停）、音色自定义菜单、离线词典词卡、设置弹窗的两个标签页与学习难度、词汇分类学习四个标签页、阅读历史弹窗、移动端单行朗读栏与音色菜单、单词卡固定 × / 点空白关闭、控件无系统点按高亮）+ 截图到 reader/out/screens/（170 项）
 ```

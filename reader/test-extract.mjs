@@ -10,8 +10,10 @@ import {
   visibleText,
   htmlTitle,
   markdownText,
+  markdownToText,
   pageObstacle,
   fallbackUrls,
+  docsifyUrls,
   containerTexts,
   decodeJsString,
   readJsStringAt,
@@ -160,6 +162,29 @@ ok(
   obs(`<html><head><script src="/jsvmprt.js"></script></head><body><article>${P}</article></body></html>`) === null,
   'pageObstacle: a challenge script on a page that shows real text is not a wall',
 )
+
+/* ---------- docsify docs sites ---------- */
+
+{
+  const shell = '<script>window.$docsify = { homepage: \'home.md\', basePath: \'/docs/\', loadSidebar: true }</script><script src="docsify.min.js"></script>'
+  const u = docsifyUrls('https://example.github.io/Proj/#/guide/start', shell)
+  ok(
+    u[0] === 'https://example.github.io/docs/guide/start.md' && u[1] === 'https://example.github.io/docs/guide/start/README.md',
+    'docsifyUrls: hash route -> markdown under basePath',
+    u.join(' , '),
+  )
+  ok(docsifyUrls('https://example.github.io/Proj/#/', shell)[0] === 'https://example.github.io/docs/home.md', 'docsifyUrls: root route uses homepage')
+  ok(
+    docsifyUrls('https://example.github.io/Proj/index.html#/a?id=x', '<script>window.$docsify={}</script>')[0] === 'https://example.github.io/Proj/a.md',
+    'docsifyUrls: index.html page and ?query in the route ignored',
+  )
+  ok(docsifyUrls('https://example.github.io/Proj/', '<html><body><div id="app"></div></body></html>').length === 0, 'docsifyUrls: a plain SPA shell is not docsify')
+}
+{
+  const md = '---\ntitle: x\n---\n# 标题\n\n正文 **加粗** 和 [链接](https://x.test) ![图](a.png)\n\n| 列一 | 列二 |\n| --- | --- |\n| 甲 | 乙 |\n\n```js\nconst a = 1\n```\n\n> 引用\n\n- [ ] 待办\n'
+  const t = markdownToText(md)
+  ok(t === '标题\n正文 加粗 和 链接\n列一 列二\n甲 乙\nconst a = 1\n引用\n待办', 'markdownToText: headings, links, tables, code, quotes', JSON.stringify(t))
+}
 
 /* ---------- fetchArticle against the local fixture server ---------- */
 
@@ -336,6 +361,51 @@ try {
     err5 = e
   }
   ok(err5?.status === 502 && /无法访问该链接（ENOTFOUND）/.test(err5.message) && calls5.length === 2, 'network error on every attempt: 502 with the code', err5?.message)
+
+  // 5b. a page served fine that has no readable body (a script-rendered shell) is not reported as a timeout
+  const SPA_SHELL = '<!doctype html><html lang="zh-CN"><head><meta charset="UTF-8"><title>NewsNow</title></head><body><div id="app"></div><script type="module" src="/assets/index.js"></script></body></html>'
+  const calls5b = stub((url) => reply(200, SPA_SHELL, url))
+  let err5b = null
+  try {
+    await fetchArticle('https://newsnow.busiyi.world/c/realtime')
+  } catch (e) {
+    err5b = e
+  }
+  ok(
+    err5b?.status === 422 && /没有从这个页面里抽到正文/.test(err5b.message) && calls5b.length === 2,
+    'script-rendered shell: 422 "no body found", not a timeout',
+    err5b?.message,
+  )
+
+  // 5c. docsify docs site: the shell is empty, the text is the markdown file its hash route names
+  const DOCSIFY_SHELL =
+    '<!DOCTYPE html><html><head><title>Info-System-PMP</title></head><body><div id="app"></div>' +
+    '<script>window.$docsify = { loadSidebar: true, name: \'Info-System-PMP\', search: { paths: \'auto\' } }</script>' +
+    '<script src="./static/docsify.min.js"></script></body></html>'
+  const DOCSIFY_MD = '# 1. 信息化发展\n\n## 信息\n\n- 不是物质，不是能量\n\n## 信息系统\n\n- 生命周期：系统规划、系统分析、系统设计\n'
+  const calls5c = stub((url) =>
+    url.endsWith('.md')
+      ? reply(200, DOCSIFY_MD, url, 'text/markdown; charset=utf-8')
+      : reply(200, DOCSIFY_SHELL, 'https://beiding110.github.io/Info-System-PMP/'),
+  )
+  const doc5c = await fetchArticle('https://beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展')
+  ok(
+    doc5c.extractor === 'docsify' && doc5c.title === '1. 信息化发展' && doc5c.lines.includes('不是物质，不是能量') &&
+      doc5c.site === 'beiding110.github.io' && calls5c.length === 2 &&
+      calls5c[1].url === encodeURI('https://beiding110.github.io/Info-System-PMP/docs/1.信息化发展.md'),
+    'docsify: markdown page read via the hash route (the response URL has no hash)',
+    calls5c.map((c) => c.url).join(' , '),
+  )
+
+  // 5d. docsify route whose markdown file does not exist (the site shows its own "Not found")
+  const calls5d = stub((url) => (url.endsWith('.md') ? reply(404, 'Not found', url) : reply(200, DOCSIFY_SHELL, url)))
+  let err5d = null
+  try {
+    await fetchArticle('https://beiding110.github.io/Info-System-PMP/#/docs')
+  } catch (e) {
+    err5d = e
+  }
+  ok(err5d?.status === 422 && /不存在/.test(err5d.message) && calls5d.length === 3, 'docsify: missing route -> 422 page does not exist', err5d?.message)
 
   // 6. caller abort is passed through, not turned into a retry
   const calls6 = stub((url) => {

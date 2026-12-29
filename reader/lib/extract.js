@@ -7,11 +7,14 @@ import { extract } from 'webxtract'
 import { splitLines, detectLang } from './text.js'
 import {
   textSize,
+  decodeEntities,
   htmlToText,
   markdownText,
+  markdownToText,
   visibleText,
   pageObstacle,
   fallbackUrls,
+  docsifyUrls,
   weixinContent,
   jsonLdArticleBody,
   readabilityText,
@@ -116,6 +119,44 @@ async function extractArticle(html, finalUrl) {
   return { ...chosen, ...meta }
 }
 
+// docsify: the page shell is empty and the text lives in markdown files fetched by the page's own
+// script. Returns { lines, truncated, extractor, title }, { missing: true } when the route's file is
+// 404 (the site's own "Not found" page) or null when this is not a docsify page / nothing was read.
+async function docsifyArticle(pageUrl, html, signal, deadline) {
+  const urls = docsifyUrls(pageUrl, html)
+  if (!urls.length) return null
+  let missing = true
+  for (const u of urls) {
+    const left = deadline - Date.now()
+    if (left < 1000) return null
+    const timeout = AbortSignal.timeout(Math.min(left, 10000))
+    const combined = signal ? combineSignals(signal, timeout) : timeout
+    let res
+    let md
+    try {
+      res = await fetch(u, {
+        redirect: 'follow',
+        signal: combined,
+        headers: { 'user-agent': UA, accept: 'text/markdown,text/plain;q=0.9,*/*;q=0.8' },
+      })
+      if (!res.ok) {
+        if (res.status !== 404) return null
+        continue
+      }
+      md = new TextDecoder('utf-8').decode(await res.arrayBuffer())
+    } catch (e) {
+      if (signal?.aborted) throw e
+      return null
+    }
+    missing = false
+    const { lines, truncated } = splitLines(markdownToText(md))
+    if (!lines.length || textSize(lines.join('\n')) < MIN_TEXT_SIZE) continue
+    const heading = /^#\s+(.+)$/m.exec(md.replace(/\r/g, ''))
+    return { lines, truncated, extractor: 'docsify', title: heading ? decodeEntities(heading[1].trim()) : htmlTitle(html) }
+  }
+  return missing ? { missing: true } : null
+}
+
 // AbortSignal.any() only exists in Safari 17.4+ / iOS 17.4+; older WebKit needs a hand-rolled pair.
 function combineSignals(a, b) {
   if (typeof AbortSignal.any === 'function') return AbortSignal.any([a, b])
@@ -139,6 +180,8 @@ export async function fetchArticle(inputUrl, { signal, timeoutMs = 25000 } = {})
   let httpStatus = 0
   let tooLarge = false
   let notHtml = false
+  let gotHtml = false
+  let missing = false
   let networkError = null
 
   for (const target of targets) {
@@ -183,23 +226,34 @@ export async function fetchArticle(inputUrl, { signal, timeoutMs = 25000 } = {})
       obstacle = wall
       continue
     }
+    gotHtml = true
+    const done = (art) => {
+      const site = new URL(finalUrl).hostname.replace(/^www\./, '')
+      const lang = detectLang(art.lines.slice(0, 30).join('\n'))
+      return {
+        url,
+        finalUrl,
+        site,
+        title: (art.title || '').trim() || new URL(finalUrl).hostname,
+        authors: art.authors || [],
+        publishedAt: art.publishedAt || null,
+        lang,
+        lines: art.lines,
+        truncated: art.truncated,
+        extractor: art.extractor,
+        ms: Math.round(performance.now() - t0),
+      }
+    }
     const art = await extractArticle(html, finalUrl)
-    if (!art) continue
-
-    const site = new URL(finalUrl).hostname.replace(/^www\./, '')
-    const lang = detectLang(art.lines.slice(0, 30).join('\n'))
-    return {
-      url,
-      finalUrl,
-      site,
-      title: (art.title || '').trim() || new URL(finalUrl).hostname,
-      authors: art.authors || [],
-      publishedAt: art.publishedAt || null,
-      lang,
-      lines: art.lines,
-      truncated: art.truncated,
-      extractor: art.extractor,
-      ms: Math.round(performance.now() - t0),
+    if (art) return done(art)
+    // the hash route is not part of a response URL; docsify picks its markdown file by it
+    const page = new URL(finalUrl)
+    if (!page.hash && target.url.includes('#')) page.hash = new URL(target.url).hash
+    const dx = await docsifyArticle(page.href, html, signal, deadline)
+    if (dx?.lines) return done({ ...dx, authors: [], publishedAt: null })
+    if (dx?.missing) {
+      missing = true
+      break
     }
   }
 
@@ -208,6 +262,9 @@ export async function fetchArticle(inputUrl, { signal, timeoutMs = 25000 } = {})
   if (obstacle?.kind === 'gone') throw fail('该页面内容已失效或被删除', 422)
   if (obstacle) throw fail('目标网站拦截了自动抓取（需要浏览器验证），暂时无法读取正文', 422)
   if (tooLarge) throw fail('页面过大（超过 10 MB），暂不支持', 413)
+  if (missing) throw fail('该页面在站点上不存在（HTTP 404）', 422)
+  // a page that was served fine but had no readable body (a script-rendered shell, say) is not a timeout
+  if (gotHtml) throw fail('没有从这个页面里抽到正文（页面可能由脚本渲染，或需要登录）', 422)
   if (httpStatus) {
     const hint = httpStatus === 403 || httpStatus === 429 || httpStatus === 503 ? '（可能被反爬拦截）' : ''
     throw fail(`目标网站返回 HTTP ${httpStatus}${hint}`, 502)
