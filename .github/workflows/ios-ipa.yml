@@ -30,7 +30,7 @@ jobs:
         with:
           node-version: 22
 
-      - name: Install root dependencies (webxtract: used by reader/ and by the app bundle)
+      - name: Install root dependencies (webxtract, used by reader/ and by the app bundle)
         run: npm ci
 
       - name: Download the mesm-tts web bundle (TTS engines + 10 voices, ~71 MB)
