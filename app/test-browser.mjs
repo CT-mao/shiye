@@ -66,8 +66,40 @@ const FIXTURE_PARAS = [
   '第五段讲的是生词本和收藏例句，它们都保存在手机的数据库里。',
   '第六段是收尾：这个测试页面到此结束，谢谢阅读。',
 ]
+const DOCSIFY_MD = '# Guide\n\nThis guide chapter explains how the local documentation site works.\n\n- First item\n- Second item\n'
+const DOCSIFY_MD2 = '# Second\n\nAnother chapter of the local documentation site, with enough words to be a page.\n'
 const fixture = createServer((req, res) => {
-  if (req.url !== '/') {
+  const path = (req.url || '').split('?')[0]
+  const cors = { 'access-control-allow-origin': '*' }
+  const send = (type, body) => {
+    res.writeHead(200, { 'content-type': type, ...cors })
+    res.end(body)
+  }
+  if (path === '/feed.xml') {
+    return send(
+      'application/rss+xml; charset=utf-8',
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>本地测试订阅</title><link>${FIXTURE_URL}</link><description>测试订阅源</description>
+      <item><title>第一篇订阅文章</title><link>${FIXTURE_URL}</link><guid isPermaLink="false">tag:first</guid><pubDate>Mon, 29 Dec 2026 10:00:00 GMT</pubDate><description>第一篇的摘要</description></item>
+      <item><title>第二篇订阅文章</title><link>${FIXTURE_URL}second</link><guid isPermaLink="false">tag:second</guid><pubDate>Sun, 28 Dec 2026 10:00:00 GMT</pubDate><description>第二篇的摘要</description></item>
+      </channel></rss>`,
+    )
+  }
+  if (path === '/blog/') {
+    return send(
+      'text/html; charset=utf-8',
+      '<!doctype html><html><head><meta charset="utf-8"><title>博客</title><link rel="alternate" type="application/rss+xml" title="RSS" href="/feed.xml"></head><body><p>博客首页，这里会列出最新文章。</p></body></html>',
+    )
+  }
+  if (path === '/docs/_sidebar.md') return send('text/markdown; charset=utf-8', '- [首页](/)\n- [Guide](guide)\n  - [Second](guide2.md)\n')
+  if (path === '/docs/guide.md') return send('text/markdown; charset=utf-8', DOCSIFY_MD)
+  if (path === '/docs/guide2.md') return send('text/markdown; charset=utf-8', DOCSIFY_MD2)
+  if (path === '/docs/') {
+    return send(
+      'text/html; charset=utf-8',
+      '<!doctype html><html><head><title>本地文档站</title></head><body><div id="app"></div><script>window.$docsify = { loadSidebar: true }</script><script src="./static/docsify.min.js"></script></body></html>',
+    )
+  }
+  if (path !== '/') {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
     return res.end('not found')
   }
@@ -591,6 +623,110 @@ ok(hApi.status === 200 && hApi.j.items.length === 0, 'history: the local API lis
 await clickSelector('#history-close')
 await sleep(250)
 ok(!(await evaluate(`document.getElementById('history-dialog').open`)), 'history dialog closed after clearing')
+
+/* ---------- 7c. subscriptions (RSS / Atom) ---------- */
+
+await clickSelector('#subs-btn')
+await waitFor(`document.getElementById('subs-dialog')?.open`, 5000)
+const subsEmpty = await waitFor(`(() => {
+  const e = document.getElementById('subs-empty')
+  return /还没有订阅/.test(e.innerText) ? { text: e.innerText, hidden: e.hidden } : null
+})()`, 5000)
+ok(subsEmpty && !subsEmpty.hidden && /还没有订阅/.test(subsEmpty.text), 'subscriptions dialog opens with the empty state', subsEmpty.text)
+await evaluate(`(() => { const i = document.getElementById('subs-url'); i.value = ${JSON.stringify(FIXTURE_URL + 'blog/')}; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+await clickSelector('#subs-add')
+const subAdded = await waitFor(`(() => {
+  const feeds = document.querySelectorAll('#subs-list .subs-feed')
+  if (feeds.length !== 1) return null
+  return {
+    title: feeds[0].querySelector('.subs-feed-title')?.innerText || '',
+    items: [...feeds[0].querySelectorAll('.subs-open .subs-item-title')].map((x) => x.innerText),
+    status: document.getElementById('subs-status').innerText,
+    badge: document.getElementById('subs-count').innerText,
+    badgeHidden: document.getElementById('subs-count').hidden,
+  }
+})()`, 10000)
+ok(
+  subAdded && subAdded.title === '本地测试订阅' && subAdded.items.join('|') === '第一篇订阅文章|第二篇订阅文章' && /已订阅/.test(subAdded.status) &&
+    subAdded.badge === '2' && !subAdded.badgeHidden,
+  'subscriptions: a site URL finds its feed, lists the items, unread badge set',
+  JSON.stringify(subAdded),
+)
+await shot('app-07c-subscriptions')
+await clickSelector('#subs-list .subs-open')
+const subRead = await waitFor(`(() => {
+  const d = document.getElementById('subs-dialog')
+  const doc = document.getElementById('view-doc')
+  const title = document.getElementById('doc-title')?.innerText || ''
+  return !d.open && !doc.hidden && /本地测试文章/.test(title) ? { title, navBtnHidden: document.getElementById('doc-nav-btn').hidden } : null
+})()`, 15000)
+ok(subRead && subRead.navBtnHidden === true, 'subscriptions: clicking an item closes the dialog and opens the article (no contents button for a normal page)', JSON.stringify(subRead))
+await waitStatus((t) => /已缓存|翻译完成/.test(t), 30000)
+const subState = await api('GET', '/api/subscriptions')
+const sf = subState.j.feeds?.[0]
+ok(
+  subState.status === 200 && sf?.unread === 1 && sf.items[0].read === true && sf.items[1].read === false,
+  'subscriptions: the opened item is marked read',
+  JSON.stringify({ unread: sf?.unread, read: sf?.items?.map((x) => x.read) }),
+)
+await sleep(200)
+const badge1 = await evaluate(`({ text: document.getElementById('subs-count').innerText, hidden: document.getElementById('subs-count').hidden })`)
+ok(badge1.text === '1' && !badge1.hidden, 'subscriptions: the unread badge follows', JSON.stringify(badge1))
+await clickSelector('#subs-btn')
+await waitFor(`document.getElementById('subs-dialog')?.open && document.querySelectorAll('#subs-list .subs-feed').length === 1`, 5000)
+await clickSelector('#subs-refresh')
+const subRef = await waitFor(`document.getElementById('subs-status').innerText === '已是最新' && !document.getElementById('subs-refresh').disabled ? true : null`, 8000)
+ok(!!subRef, 'subscriptions: refresh all reports up to date')
+await clickSelector('#subs-list .subs-remove')
+const subGone = await waitFor(`(() => {
+  const n = document.querySelectorAll('#subs-list .subs-feed').length
+  const e = document.getElementById('subs-empty')
+  return n === 0 && !e.hidden && /还没有订阅/.test(e.innerText) ? true : null
+})()`, 8000)
+ok(!!subGone && (await api('GET', '/api/subscriptions')).j.feeds.length === 0, 'subscriptions: removing the feed empties the list')
+await clickSelector('#subs-close')
+await sleep(200)
+
+/* ---------- 7d. docsify site: table of contents ---------- */
+
+await evaluate(`(() => { const i = document.getElementById('url'); i.value = ${JSON.stringify(FIXTURE_URL + 'docs/#/guide')}; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('url-form').requestSubmit() })()`)
+const dxDoc = await waitFor(`(() => {
+  const t = document.getElementById('doc-title')?.innerText || ''
+  const btn = document.getElementById('doc-nav-btn')
+  return t === 'Guide' && btn && !btn.hidden ? { title: t, count: document.getElementById('doc-nav-count').innerText, src: document.getElementById('doc-source').innerText } : null
+})()`, 20000)
+ok(dxDoc && dxDoc.count === '3' && /127\.0\.0\.1/.test(dxDoc.src), 'docsify: the read page shows the contents button with the chapter count', JSON.stringify(dxDoc))
+await waitStatus((t) => /原文为英文|翻译完成/.test(t), 20000)
+await clickSelector('#doc-nav-btn')
+const navOpen = await waitFor(`(() => {
+  const d = document.getElementById('nav-dialog')
+  if (!d.open) return null
+  return {
+    items: [...d.querySelectorAll('.nav-open')].map((b) => b.innerText),
+    current: d.querySelector('.nav-open.is-current')?.innerText || '',
+    sub: document.getElementById('nav-sub').innerText,
+  }
+})()`, 5000)
+ok(
+  navOpen && navOpen.items.join('|') === '首页|Guide|Second' && navOpen.current === 'Guide' && /3 章/.test(navOpen.sub),
+  'docsify: the dialog lists every chapter and highlights the current one',
+  JSON.stringify(navOpen),
+)
+await shot('app-07d-docsify-nav')
+await clickSelector('#nav-list .nav-item:nth-child(3) .nav-open')
+const dxSecond = await waitFor(`(() => {
+  const t = document.getElementById('doc-title')?.innerText || ''
+  const d = document.getElementById('nav-dialog')
+  return t === 'Second' && !d.open ? { title: t, count: document.getElementById('doc-nav-count').innerText } : null
+})()`, 20000)
+ok(dxSecond && dxSecond.count === '3', 'docsify: picking another chapter opens it through the normal read flow', JSON.stringify(dxSecond))
+await waitStatus((t) => /原文为英文|翻译完成/.test(t), 20000)
+const dxHist = await api('GET', '/api/history')
+ok(
+  dxHist.j.items?.[0]?.url === FIXTURE_URL + 'docs/#/guide2' && dxHist.j.items?.[0]?.title === 'Second' && dxHist.j.items.some((x) => x.url === FIXTURE_URL + 'docs/#/guide'),
+  'docsify: chapters opened from the contents go into reading history',
+  JSON.stringify(dxHist.j.items?.map((x) => x.title)),
+)
 
 /* ---------- 8. errors ---------- */
 

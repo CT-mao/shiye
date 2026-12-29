@@ -107,6 +107,9 @@ Roots & affixes     data/roots_affixes.json (+ curated glosses)
   CT-mao/cigen — MIT — https://github.com/CT-mao/cigen
 Article extraction  app.bundle.js (webxtract, browser build)
   webxtract — MIT — https://github.com/taehnkim/webxtract
+Feed parsing        app.bundle.js (feedsmith)
+  feedsmith 3.1.0 — MIT — https://github.com/macieklamberski/feedsmith
+  bundled with it: entities 7.0.1 — BSD-2-Clause — https://github.com/fb55/entities; fast-xml-parser 5.12.2 — MIT — https://github.com/NaturalIntelligence/fast-xml-parser; strnum — MIT — https://github.com/NaturalIntelligence/strnum
 Text to speech      tts/ (mesm-tts web engines: pdn v3, Phonon pv, misaki-lite front end)
   mesm-tts — see ../mesm-tts/README and licenses
 NeuTTS Mini 1       native TTS voices Amelia, Oscar, Wei, Mei, Hao (Android: assets/neutts/ + libneutts.so + libneuttsjni.so; iOS: App neutts/ + NeuTTS.framework)

@@ -56,6 +56,15 @@ const LAZY_PARAS = [
 const fixture = createServer((req, res) => {
   // URLs look like /<run>/lazy — strip the per-run prefix, then route like before
   const path = (req.url || '/').split('?')[0].replace(/^\/[0-9a-z]+\//, '/')
+  if (path === '/feed.xml') {
+    res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8' })
+    return res.end(
+      `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>手机测试订阅</title><link>${FIXTURE_URL}</link><description>真机测试用的订阅源</description>` +
+        `<item><title>订阅测试：第一篇</title><link>${FIXTURE_URL}</link><guid isPermaLink="false">tag:phone:1</guid><pubDate>Mon, 29 Dec 2026 10:00:00 GMT</pubDate><description>第一篇的摘要</description></item>` +
+        `<item><title>订阅测试：第二篇</title><link>${FIXTURE_URL}lazy</link><guid isPermaLink="false">tag:phone:2</guid><pubDate>Sun, 28 Dec 2026 10:00:00 GMT</pubDate><description>第二篇的摘要</description></item>` +
+        `</channel></rss>`,
+    )
+  }
   if (!['/', '/lazy', '/stop'].includes(path)) {
     res.writeHead(404)
     return res.end('not found')
@@ -221,8 +230,8 @@ ok(ARM64 ? voiceIds.length === 15 && ['neu-amelia', 'neu-oscar', 'neu-wei', 'neu
 // that is in daily use never loses the user's vocabulary book, favourites, history or settings.
 const snapshot = await evaluate(`(async () => {
   const get = (p) => fetch(p).then((r) => r.json())
-  const v = await get('/api/vocab'); const f = await get('/api/favorites'); const st = await get('/api/settings'); const h = await get('/api/history')
-  return { vocab: v.words || [], favs: f.items || [], level: st.level, ollamaUrl: st.ollamaUrl, history: (h.items || []).length }
+  const v = await get('/api/vocab'); const f = await get('/api/favorites'); const st = await get('/api/settings'); const h = await get('/api/history'); const su = await get('/api/subscriptions')
+  return { vocab: v.words || [], favs: f.items || [], level: st.level, ollamaUrl: st.ollamaUrl, history: (h.items || []).length, subs: (su.feeds || []).length }
 })()`)
 console.log('  snapshot:', JSON.stringify({ vocab: snapshot.vocab.map((w) => w.word), favs: snapshot.favs.map((f) => f.en), level: snapshot.level }))
 const RESTORE = `(async () => {
@@ -236,8 +245,9 @@ const RESTORE = `(async () => {
   for (const f of (await get('/api/favorites')).items || []) if (!snap.favs.some((s) => s.id === f.id)) await del('/api/favorites?id=' + encodeURIComponent(f.id))
   for (const f of snap.favs) await post('/api/favorites', { word: f.word, en: f.en, zh: f.zh })
   for (const h of (await get('/api/history')).items || []) if (h.url.startsWith(${JSON.stringify(FIXTURE_URL)})) await del('/api/history?url=' + encodeURIComponent(h.url))
+  for (const f of (await get('/api/subscriptions')).feeds || []) if (String(f.url).startsWith(${JSON.stringify(FIXTURE_URL)})) await del('/api/subscriptions?id=' + encodeURIComponent(f.id))
   await post('/api/settings', { level: snap.level })
-  return { vocab: (await get('/api/vocab')).count, favs: (await get('/api/favorites')).count, history: (await get('/api/history')).items.length, level: (await get('/api/settings')).level }
+  return { vocab: (await get('/api/vocab')).count, favs: (await get('/api/favorites')).count, history: (await get('/api/history')).items.length, level: (await get('/api/settings')).level, subs: ((await get('/api/subscriptions')).feeds || []).length }
 })()`
 const cleared = await evaluate(`(async () => {
   let words = 0, favs = 0
@@ -529,6 +539,54 @@ ok(
   s,
 )
 
+/* ---------- 3g. subscriptions (RSS) over the native network stack ---------- */
+
+const FEED_URL = FIXTURE_URL + 'feed.xml'
+await clickSelector('#back-btn')
+await sleep(400)
+await clickSelector('#subs-btn')
+await waitFor(`document.getElementById('subs-dialog')?.open`, 5000)
+const subsLoaded = await waitFor(`(() => {
+  const e = document.getElementById('subs-empty')
+  const c = document.getElementById('subs-count-text').innerText
+  return e.innerText !== '正在读取…' && (c || !e.hidden) ? true : null
+})()`, 8000)
+ok(!!subsLoaded, 'phone: the subscriptions dialog opens and lists what is stored')
+const feedsBefore = await evaluate(`document.querySelectorAll('#subs-list .subs-feed').length`)
+await evaluate(`(() => { const i = document.getElementById('subs-url'); i.value = ${JSON.stringify(FEED_URL)}; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+await clickSelector('#subs-add')
+const subAdded = await waitFor(`(() => {
+  const st = document.getElementById('subs-status').innerText
+  const li = [...document.querySelectorAll('#subs-list .subs-feed')].find((x) => x.querySelector('.subs-feed-title')?.innerText === '手机测试订阅')
+  if (!/已订阅/.test(st) || !li) return null
+  return {
+    status: st,
+    items: [...li.querySelectorAll('.subs-open .subs-item-title')].map((x) => x.innerText),
+    feeds: document.querySelectorAll('#subs-list .subs-feed').length,
+  }
+})()`, 30000)
+const subsApi = (await api('GET', '/api/subscriptions')).j.feeds?.find((f) => f.url === FEED_URL)
+ok(
+  subAdded && subAdded.items.join('|') === '订阅测试：第一篇|订阅测试：第二篇' && subAdded.feeds === feedsBefore + 1 && subsApi?.unread === 2,
+  'phone: subscribing to a feed URL fetches and parses it over the native network stack',
+  JSON.stringify({ status: subAdded?.status, items: subAdded?.items, unread: subsApi?.unread }),
+)
+await shot('03g-subscriptions')
+await clickSelector('#subs-list .subs-feed[data-feed="' + subsApi.id + '"] .subs-open')
+s = await waitStatus((t) => t.includes('已缓存') || t.includes('翻译完成') || t.includes('失败') || t.includes('中断'), 60000)
+const subRead = (await api('GET', '/api/subscriptions')).j.feeds?.find((f) => f.url === FEED_URL)
+ok(
+  !(await evaluate(`document.getElementById('subs-dialog').open`)) && s.includes('已缓存') && subRead?.unread === 1 && subRead.items[0].read === true && subRead.items[1].read === false,
+  'phone: tapping a subscription item marks it read and opens the article through the normal read flow',
+  JSON.stringify({ status: s, unread: subRead?.unread, read: subRead?.items?.map((x) => x.read) }),
+)
+await sleep(300)
+ok(
+  !(await evaluate(`document.getElementById('subs-count').hidden`)) && (await evaluate(`document.getElementById('subs-btn').title`)).includes('未读'),
+  'phone: the unread badge on the top bar follows',
+  await evaluate(`document.getElementById('subs-btn').title`),
+)
+
 /* ---------- 4. word card: offline dictionary, examples, roots ---------- */
 
 const pick = await evaluate(`(async () => {
@@ -751,7 +809,8 @@ ok((await status()).includes('已停止朗读'), 'playback stopped', await statu
 const before = await evaluate(`(async () => {
   await fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ level: 'junior' }) })
   const j = await (await fetch('/api/settings')).json()
-  return { vocab: (await (await fetch('/api/vocab')).json()).count, favs: (await (await fetch('/api/favorites')).json()).count, history: (await (await fetch('/api/history')).json()).items.length, settings: j.ollamaUrl, level: j.level }
+  const sf = ((await (await fetch('/api/subscriptions')).json()).feeds || []).find((f) => f.url === ${JSON.stringify(FEED_URL)})
+  return { vocab: (await (await fetch('/api/vocab')).json()).count, favs: (await (await fetch('/api/favorites')).json()).count, history: (await (await fetch('/api/history')).json()).items.length, settings: j.ollamaUrl, level: j.level, subs: sf ? { unread: sf.unread, read: sf.items.map((x) => x.read) } : null }
 })()`)
 if (RESTART) {
   ws.close()
@@ -783,13 +842,18 @@ if (RESTART) {
   await send2('Page.enable')
   const again = await (async () => { for (let i = 0; i < 80; i++) { const v = await ev2(`window.fetch.name === 'patchedFetch' && document.querySelectorAll('#voice-menu [role="option"]').length === 15 && !document.getElementById('view-hero').hidden`); if (v) return true; await sleep(250) } return false })()
   ok(again, 'app relaunched after force-stop')
-  const after = await ev2(`(async () => { const j = await (await fetch('/api/settings')).json(); const h = (await (await fetch('/api/history')).json()).items; return { vocab: (await (await fetch('/api/vocab')).json()).count, favs: (await (await fetch('/api/favorites')).json()).count, history: h.length, historyTop: h[0]?.url || '', settings: j.ollamaUrl, level: j.level, cache: [...(await (await fetch('/api/vocab')).json()).words].map((w) => w.word) } })()`)
+  const after = await ev2(`(async () => { const j = await (await fetch('/api/settings')).json(); const h = (await (await fetch('/api/history')).json()).items; const sf = ((await (await fetch('/api/subscriptions')).json()).feeds || []).find((f) => f.url === ${JSON.stringify(FEED_URL)}); return { vocab: (await (await fetch('/api/vocab')).json()).count, favs: (await (await fetch('/api/favorites')).json()).count, history: h.length, historyTop: h[0]?.url || '', settings: j.ollamaUrl, level: j.level, cache: [...(await (await fetch('/api/vocab')).json()).words].map((w) => w.word), subs: sf ? { unread: sf.unread, read: sf.items.map((x) => x.read) } : null } })()`)
   console.log('  before restart:', JSON.stringify(before), '· after:', JSON.stringify(after))
   ok(after.vocab === before.vocab && after.vocab >= 1, 'vocabulary book survives a restart (SQLite)', `${after.vocab} word(s): ${after.cache.join(', ')}`)
   ok(after.favs === before.favs && after.favs >= 1, 'favourites survive a restart (SQLite)', String(after.favs))
   ok(before.history >= 1 && after.history === before.history && after.historyTop === FIXTURE_URL, 'reading history survives a restart (SQLite)', `${after.history} item(s) · ${after.historyTop}`)
   ok(after.settings === before.settings, 'model settings survive a restart (SQLite)', after.settings)
   ok(before.level === 'junior' && after.level === 'junior', 'learning level survives a restart (SQLite)', after.level)
+  ok(
+    before.subs && after.subs && before.subs.unread === 1 && after.subs.unread === before.subs.unread && after.subs.read.join(',') === 'true,false',
+    'subscriptions and their read flags survive a restart (SQLite settings table)',
+    JSON.stringify(after.subs),
+  )
   // back to "off" so the article is served from the cache written earlier
   await ev2(`fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ level: 'off' }) }).then((r) => r.json())`)
   // the translated article is still cached: reopening the same URL streams from SQLite without Ollama
@@ -802,8 +866,8 @@ if (RESTART) {
   const restored = await ev2(RESTORE)
   console.log('  restored:', JSON.stringify(restored))
   ok(
-    restored.vocab === snapshot.vocab.length && restored.favs === snapshot.favs.length && restored.level === snapshot.level && restored.history === snapshot.history,
-    'phone data restored after the test (vocabulary book, favourites, level, no fixture in history)',
+    restored.vocab === snapshot.vocab.length && restored.favs === snapshot.favs.length && restored.level === snapshot.level && restored.history === snapshot.history && restored.subs === snapshot.subs,
+    'phone data restored after the test (vocabulary book, favourites, level, subscriptions, no fixture in history)',
     JSON.stringify(restored),
   )
   ws2.close()
@@ -812,7 +876,7 @@ if (RESTART) {
   await evaluate(`fetch('/api/settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ level: 'off' }) }).then((r) => r.json())`)
   const restored = await evaluate(RESTORE)
   console.log('  restored:', JSON.stringify(restored))
-  ok(restored.vocab === snapshot.vocab.length && restored.favs === snapshot.favs.length && restored.level === snapshot.level && restored.history === snapshot.history, 'phone data restored after the test', JSON.stringify(restored))
+  ok(restored.vocab === snapshot.vocab.length && restored.favs === snapshot.favs.length && restored.level === snapshot.level && restored.history === snapshot.history && restored.subs === snapshot.subs, 'phone data restored after the test', JSON.stringify(restored))
 }
 
 /* ---------- 8. console ---------- */

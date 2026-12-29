@@ -2,10 +2,12 @@
 
 把任意中英文网页变成**逐行中英对照**的阅读页，然后**一键用英文朗读**；读到不认识的英文单词，点一下或长按，就能**查词、加入生词本、生成例句**，例句还能**单独播放、收藏**。查词和例句会**优先显示内置离线词典**（音标、词性释义、短语、例句），词典没收录或例句用完时才交给 Hunyuan-MT / 对话模型。译文还可以按**词根词缀分类学习**：把译文里的单词拆成前缀 / 词根 / 后缀，再用词根词缀库、闪卡复习和随堂小测巩固。
 
-一条链路：抓正文（webxtract）→ 分句成行 → 逐行翻成英文 → 网页边翻边显示 → 服务端合成英文语音（mesm-tts 引擎）→ 浏览器顺序播放并高亮当前行。翻译默认走本机 Ollama 的 Hunyuan-MT；查词先查**离线词典**（14,617 个单词，含音标、释义、短语、例句，纯内存、不联网），未收录的词再交给 Hunyuan-MT；例句同样先用词典例句（每批 3 条，可「换一批」），用完后由本机通用对话模型（默认 `qwen3.5`）续写。也可以在页面右上角「模型设置」里切换到任意 **OpenAI 兼容**接口（自定义 Base URL、API Key、翻译模型与例句模型），翻译、查词回退、例句回退会一起切过去。词根词缀分类完全离线，不调用任何模型。
+一条链路：抓正文（webxtract）→ 分句成行 → 逐行翻成英文 → 网页边翻边显示 → 服务端合成英文语音（mesm-tts 引擎）→ 浏览器顺序播放并高亮当前行。翻译默认走本机 Ollama 的 Hunyuan-MT；查词先查**离线词典**（14,617 个单词，含音标、释义、短语、例句，纯内存、不联网），未收录的词再交给 Hunyuan-MT；例句同样先用词典例句（每批 3 条，可「换一批」），用完后由本机通用对话模型（默认 `qwen3.5`）续写。也可以在页面右上角「模型设置」里切换到任意 **OpenAI 兼容**接口（自定义 Base URL、API Key、翻译模型与例句模型），翻译、查词回退、例句回退会一起切过去。词根词缀分类完全离线，不调用任何模型。还可以**订阅 RSS / Atom 订阅源**（输入网站地址会自动发现它的订阅源，顶栏「订阅」带未读数徽标），点开条目照常走阅读流程；读 **docsify 文档站**（如 GitHub Pages 上的 `Info-System-PMP`）时，页面顶部会多一个「目录」按钮，列出站点 `_sidebar.md` 里的全部章节，点一下就能切换。
 
 ```
 浏览器 ──POST /api/read─────▶ 抓取 + 抽取 ──▶ Hunyuan-MT (Ollama) 或 OpenAI 兼容接口 ──NDJSON 流──▶ 逐行渲染
+        ──GET|POST|DELETE /api/subscriptions ──▶ reader/data/subscriptions.json（订阅源 + 条目 + 已读标记，最多 50 条/源）
+        ──POST /api/subscriptions/refresh /read ─▶ 刷新（合并保留已读标记）/ 标记已读
         ──GET  /api/tts──────▶ pdn / pv 语音引擎 ──WAV──▶ <audio> 连播 + 行高亮 / 单词 / 例句
         ──POST /api/word─────▶ 离线词典优先（音标 + 词性释义 + 短语 + 例句，约 1 ms）；未收录再走 Hunyuan-MT（约 0.1 s，带缓存）
         ──POST /api/examples─▶ 离线词典例句优先（每批 3 条，可换一批）；用尽后由对话模型写 2 个新例句（热 2 s / 冷 10 s）
@@ -50,7 +52,7 @@ node reader/server.mjs --port 8081
 
 - `SHIYE_CHAT_MODEL`：指定 Ollama 模式下生成例句的对话模型（默认自动挑 `qwen3.5`）。
 - `OLLAMA_URL`：Ollama 地址（默认 `http://127.0.0.1:11434`）；`OLLAMA_MODEL`：覆盖默认翻译模型。
-- `SHIYE_DATA_DIR`：把运行时数据目录（`words.json`、`vocab.json`、`favorites.json`、`settings.json`、`history.json`）换到别处，测试用隔离目录就靠它。
+- `SHIYE_DATA_DIR`：把运行时数据目录（`words.json`、`vocab.json`、`favorites.json`、`settings.json`、`history.json`、`subscriptions.json`）换到别处，测试用隔离目录就靠它。
 
 设置保存在 `reader/data/settings.json`（首次保存时生成）。API Key 只存在这个文件里，不会回传给浏览器，也不会写进日志。
 
@@ -83,6 +85,8 @@ node reader/server.mjs --port 8081
    - 「学习难度」：选择内置的单词学习水平——不限 / 初中（约 1,985 词）/ 高中（约 3,909 词）/ 四级（约 5,663 词）/ 六级（约 7,550 词）/ 考研（约 7,787 词）/ 托福（约 12,588 词）/ SAT（约 14,617 词）。词表取自离线词典各词库的书目标签，逐级累加。翻译时尽量只用所选水平以内的词，详见下文「学习难度（尽量不超纲）」；两个标签页共用底部的「恢复默认」「保存设置」，「测试连接」只在模型设置页显示。默认「不限」，与之前的翻译完全一致。
 11. 右上角切换深浅色；「换一个链接」回到首页（会清空本次分类结果并复位按钮）。`?url=...` 可直接深链到某篇文章。
 12. **阅读历史**：点左上角的书页图标 / 「拾页 Shiyé」打开「阅读历史」弹窗，按时间倒序列出读过的文章（最多 100 条，同一链接只留一条并移到最前）：标题、站点 · 时间 · 行数，当前正在读的那篇标「正在阅读」。点条目直接打开那篇文章（就是当前这篇时只关闭弹窗）；条目右侧的垃圾桶删掉一条；底部「清空历史」需要再点一次确认（4 秒内不点自动复位）。历史与译文缓存分开存放：清空历史不会删掉缓存，重读同一篇仍然秒开。空列表显示「还没有阅读记录。读过的文章会出现在这里。」，读取失败显示「无法读取阅读历史」。
+13. **订阅**：顶栏「订阅」按钮（图标旁带未读总数徽标，超过 99 显示 `99+`，0 时不显示）打开「订阅」弹窗。输入框可以粘 RSS / Atom 地址，也可以直接填网站地址——会自动从页面的 `<link rel="alternate">` 找订阅源，再试常见路径（站点根目录和页面所在目录下的 `/feed`、`/rss.xml`、`/atom.xml`、`/feed.xml`、`/index.xml`）。查找期间按钮显示「查找中…」，新订阅显示「已订阅「名称」· N 篇」，重复订阅同一源显示「已更新「名称」· N 篇」（保留已读标记，不会多出一条），失败时在状态行显示原因。列表按订阅源分组：标题、`域名 · N 条未读（或「已读完」）· 更新时间`，下面列出全部条目（标题、作者 · 时间 · 已读标记，已读条目淡化显示；每条最多 50 条，按时间倒序），刷新失败时在该源下方显示「刷新失败：原因」。点条目会先标记已读、再打开文章（正常阅读流程，进历史）；每个源右侧有刷新（只刷这一个）和垃圾桶（直接删掉，不弹确认）；底部显示 `N 个订阅 · M 条未读` 和「刷新全部」（逐个拉取并合并新条目，保留已读标记，完成后显示「已是最新」或「K 个订阅刷新失败」），结果通过 `aria-live` 播报。空列表显示「还没有订阅。输入一个 RSS 链接，或一个带订阅源的网站地址。」。
+14. **目录（docsify 文档站）**：读 docsify 站点时，标题栏「换一个链接」旁边多出「目录 N」按钮（普通文章没有这个按钮）。点开是「目录」抽屉，按 `_sidebar.md` 的层级列出全部章节（`?id=` 指向同页的锚点条目、纯文本分组不显示，外链保留），当前所在章节高亮；点章节直接打开那一章（走正常阅读流程，进历史）。取不到侧栏时只是不显示目录按钮，不影响阅读。
 
 小提示：在桌面上拖选一段文字不会触发查词（方便复制）；中文正文不参与查词，只查英文单词。
 
@@ -115,6 +119,11 @@ node reader/server.mjs --port 8081
 | GET | `/api/history` | `{items:[{url, title, site, lang, lines, ts}]}`，按 `ts` 倒序，最多 100 条；`/api/read` 每次成功发出 `meta` 之前记录（新读与缓存命中都记，抓取失败或中断不记；同一 URL 去重并移到最前）。独立于译文缓存，清空历史不删缓存 |
 | DELETE | `/api/history?url=…` | 删掉一条：`{ok:true, existed, count}`；缺 `url` 返回 `400`「缺少 url」 |
 | DELETE | `/api/history` | 清空：`{ok:true, count:0}` |
+| GET | `/api/subscriptions` | `{feeds:[{id, url, title, site, addedAt, fetchedAt, error, items:[{id, title, url, summary, publishedAt, author, read}], unread}]}`，按订阅时间倒序；`error` 是上次刷新失败的原因（`''` 表示正常） |
+| POST | `/api/subscriptions` | `{url}`（RSS / Atom / JSON Feed 地址，或带订阅源的网页地址）→ `{feed, existed, unread}`；新订阅 `existed:false`，同一源再订一次是更新并保留已读标记；空地址 `400`「请输入网站或 RSS 链接」，非 http(s) `400`「只支持 http / https 链接」，目标返回非 2xx `502`「目标网站返回 HTTP 404」（403 / 429 / 503 附带「可能被反爬拦截」），页面没有订阅源 `422`「没有在这个页面找到 RSS / Atom 订阅源（可以试试它的 RSS 地址）」，有链接但都解析不了 `422`「这个页面的订阅源无法解析」，总耗时上限约 20 s |
+| DELETE | `/api/subscriptions?id=…` | 删掉一个订阅源：`{ok:true, count}`；缺 `id` `400`「缺少 id」 |
+| POST | `/api/subscriptions/refresh` | `{id?}`：带 `id` 只刷新一个（不存在 `404`「没有这个订阅」），不带则刷新全部 → `{feeds}`；失败不删旧条目，把原因写进该源的 `error` |
+| POST | `/api/subscriptions/read` | `{id, itemId?}`：带 `itemId` 标记一条已读，不带则整个源全部已读 → `{feed}`（含最新 `unread`）；缺 `id` `400`「缺少 id」，源不存在 `404`「没有这个订阅」 |
 | POST | `/api/read` | `{url, model?, refresh?, from?, count?}` → NDJSON 流；`from` 为起始行索引（默认 0 = 首次打开，会翻标题并记阅读历史；`>0` 的续翻不重翻标题、不重复记历史），`count` 为本次最多翻几行（默认 10，上限 50）；OpenAI 模式下固定使用设置的翻译模型，`model` 入参忽略 |
 | GET/POST | `/api/tts` | `{text, voice?, model?, speed?}` → `audio/wav`（24 kHz 单声道 16 bit） |
 | POST | `/api/word` | `{word, model?, dictOnly?}`。**离线词典优先**：命中返回 `{word, base（屈折还原后的原形，精确命中为空串）, meaning（多行 "词性. 释义"）, phonetic（美式，缺则英式）, phoneticUk, meanings:[{type,text}], phrases:[{phrase,translation}], examples:[{en,zh}]（最多 3 条）, exRemaining, books:[书名…], source:"dict", fromCache:false, ms}`；未收录时回退到 Hunyuan-MT（OpenAI 模式用设置的翻译模型，忽略 `model`）返回 `{word, meaning, phonetic:"", examples:[], source:"mt", fromCache, ms}`，结果按小写词形缓存在 `words.json`；`dictOnly:true`（生词本里的词）在词典未收录时只返回 `{word, source:"none"}`，不调用任何模型；非英文或过长 `400` |
@@ -133,7 +142,8 @@ node reader/server.mjs --port 8081
 之后才切到 NDJSON 流，逐条发送：
 
 ```jsonc
-{"type":"meta","batch":10,"doc":{"title":"…","lang":"zh","lines":["…"],"truncated":false,"model":"…"},"cached":false}
+{"type":"meta","batch":10,"doc":{"title":"…","lang":"zh","lines":["…"],"truncated":false,"model":"…","nav":[{"title":"章节","url":"…","depth":0}]},"cached":false}
+// nav 只在 docsify 文档站里有内容（普通文章是空数组），随缓存一起保存
 {"type":"title","en":"English title"}
 {"type":"progress","done":10,"total":49,"range":[0,10]}
 {"type":"line","index":3,"en":"English of line 4"}
@@ -154,9 +164,18 @@ node reader/server.mjs --port 8081
 - 否则再跑 document 模式（markdown，丢掉纯链接行与图片行），并与微信 `window.cgiDataNew.content_noencode`、JSON-LD `articleBody`、文章容器（`#js_content`、`.post-content`、`[itemprop=articleBody]` 等，按文字量减去链接占比排序）以及 Readability 风格密度回退的候选按 `textSize`（汉字数 + 英文单词数）比较：站点正文 / JSON-LD / 容器只要不是 document 模式的一小段就优先，密度回退要明显更大才采用（短页上它容易只找到署名块）。
 - 标题回退到 `og:title` / `<title>`；短文章也接受（≥12），不再因为模型没判成文章就丢掉。
 - **docsify 文档站**（`window.$docsify` + `docsify.min.js`，如 GitHub Pages 上的 `Info-System-PMP`）：页面本身只有 `<div id="app"></div>`，正文由脚本按 `#/路由` 加载 markdown 文件（`#/docs/1.信息化发展` → `docs/1.信息化发展.md`，`#/` → `README.md`，兼容 `basePath` / `homepage`）。抽取不到正文时按路由去取 markdown，转成纯文本（标题取首个 `#` 标题），`extractor: 'docsify'`；路由对应的文件 404（站点本身显示 Not found）返回 `422`「该页面在站点上不存在（HTTP 404）」。响应 URL 不带 `#` 路由，所以路由取自请求链接。
+- **docsify 目录**：读 docsify 页面时顺带取站点根目录的侧栏（`loadSidebar` 不是 `false` 时取 `_sidebar.md`，也可以自定义文件名如 `summary.md`），解析成 `nav: [{title, url, depth}]` 随 `meta.doc` 和缓存返回（普通文章是 `nav: []`）。链接转成站点根上的 hash 路由（`#/docs/x`，经 `URL` 编码）；`?id=` 这类指向同页锚点的链接（转成同一路由）和纯文本分组标题不显示；重复路由只留一条；侧栏取不到或超时返回空数组，不影响阅读。
 - 错误：拦截页 / 登录墙 / 已删除 `422`，页面正常返回但抽不到正文（纯脚本渲染的空壳页，如 NewsNow）`422`「没有从这个页面里抽到正文」，docsify 路由不存在 `422`，页面过大 `413`，非网页 `415`，HTTP 非 2xx `502`（403 / 429 / 503 附带「可能被反爬拦截」），网络错误 `502`，超时 `502`（只在整个页面一次都没拿到时才报超时）。
 
 纯函数都在 `lib/extract-core.js`（无网络、无 DOM），App 的 `app/src/core/extract.js` 直接复用同一份，两边行为一致。
+
+## 订阅（RSS / Atom）怎么做的
+
+- **解析**：用 [feedsmith](https://github.com/macieklamberski/feedsmith) 3.1.0（MIT License，Copyright (c) Maciej Lamberski；依赖 entities 7.0.1 BSD-2-Clause、fast-xml-parser 5.12.2 MIT、strnum MIT）解析 RSS 2.0 / Atom / RDF / JSON Feed（`lib/feed-core.js`，纯函数，App 直接复用同一份）；统一整理成 `{title, site, items:[{id, title, url, summary, publishedAt, author}]}`，摘要去 HTML 取纯文本、最多 280 字，按发布时间倒序，每个源最多 50 条。条目标题、摘要里的 HTML 实体会被解码。
+- **发现订阅源**（`loadFeed()`）：先请求输入的地址——返回的内容本身是订阅源就直接用；是网页就找 `<link rel="alternate" type="application/rss+xml | atom+xml | feed+json">`，然后（无论有没有 `<link>`）再试常见路径：站点根目录的 `/feed`、`/rss.xml`、`/atom.xml`、`/feed.xml`、`/index.xml`，以及页面所在目录下的同样 5 个（博客的订阅源常在 `/blog/atom.xml` 这种位置）。单个请求最多 10 s，整个发现过程约 20 s 上限。实测：少数派 `https://sspai.com/`、Solidot `https://www.solidot.org/`、GitHub Blog `https://github.blog/` 直接识别；`https://www.ruanyifeng.com/blog/` 页面上的 `<link>` 指向已失效的 FeedBurner 地址，靠页面目录下的 `/blog/atom.xml` 找到。
+- **存储**：`reader/data/subscriptions.json`（App 里是 SQLite `settings` 表的 `subscriptions` 键），原子写（先写 `.tmp` 再 `rename`）。每个源记 `{id, url, title, site, addedAt, fetchedAt, error, items}`，条目记 `{id, title, url, summary, publishedAt, author, read}`。`id` 是订阅源 URL 的稳定哈希，所以重复订阅同一地址是更新（保留已读标记），不会多出一条。
+- **刷新**：`POST /api/subscriptions/refresh` 逐个重新抓取，新条目按 `id` 合并——已有的保留已读标记，源里已经删掉的旧条目继续留着（最多 50 条）；单个源失败只把原因写进它的 `error`，不影响其它源，也不删旧条目。
+- **已读**：点条目时前端先 `POST /api/subscriptions/read {id, itemId}` 再打开文章；接口不带 `itemId` 时把整个源标为已读（界面目前只按条标记）。顶栏徽标是所有源未读条目数之和，0 时隐藏。
 
 ## 翻译怎么做的
 
@@ -254,8 +273,8 @@ node reader/server.mjs --port 8081
 ## 测试
 
 ```powershell
-node reader/test-extract.mjs         # 抓取 / 正文抽取管线：辅助函数、挑战页 / 登录页 / 已删除页识别、微信 cgiDataNew 解码、JSON-LD、容器与密度回退、备选 URL 与移动 UA 重试（本地夹具 + 桩 fetch，不访问外网）（69 项）
-node reader/test-server.mjs          # 服务端：配置、静态资源、NDJSON 流、分批懒翻译、缓存、TTS、离线词典、查词/例句/生词本/收藏例句、阅读历史、词根词缀库/查词/分类、模型设置、学习难度、OpenAI 兼容 mock（含关闭思考探测/流式 SSE）、错误码（191 项）
+node reader/test-extract.mjs         # 抓取 / 正文抽取管线：辅助函数、挑战页 / 登录页 / 已删除页识别、微信 cgiDataNew 解码、JSON-LD、容器与密度回退、备选 URL 与移动 UA 重试、docsify 路由与 `_sidebar.md` 解析（本地夹具 + 桩 fetch，不访问外网）（77 项）
+node reader/test-server.mjs          # 服务端：配置、静态资源、NDJSON 流、分批懒翻译、缓存、TTS、离线词典、查词/例句/生词本/收藏例句、阅读历史、订阅（RSS / Atom 发现、解析、刷新、已读）、docsify 目录、词根词缀库/查词/分类、模型设置、学习难度、OpenAI 兼容 mock（含关闭思考探测/流式 SSE）、错误码（214 项）
 node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含分批懒翻译与滚动续翻、停止/继续、朗读自动续翻、朗读跳过没有英文文本的行（不提示不暂停）、音色自定义菜单、离线词典词卡、设置弹窗的两个标签页与学习难度、词汇分类学习四个标签页、阅读历史弹窗、移动端单行朗读栏与音色菜单、单词卡固定 × / 点空白关闭、控件无系统点按高亮）+ 截图到 reader/out/screens/（170 项）
 ```
 
@@ -266,6 +285,8 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 学习难度段（在 OpenAI 兼容隔离子进程里，mock 上游按「junior」提示返回含超纲词的英文，改写请求返回 `It is simple.`）验证：`/api/config` 的 `levels` 8 项与词数（1985 / 14617）、未知难度 `400`、保存后 `/api/config` 的 `settings.level` 回显、`level` 只在「非不限」时进入翻译 prompt（默认 `off` 不带词汇规则）、翻译 prompt 含 `Use only vocabulary within the junior high school level`、超纲句触发改写请求且改写 prompt 列出超纲词（`artificial, intelligence, ubiquitous`）、改写结果被采用、按难度分键缓存（`off` 与 `junior` 互不复用）、切回 `off` 复用旧缓存。
 
 阅读历史段（同在 OpenAI 兼容隔离子进程里，fixture 另提供 `/two` 第二篇文章）验证：每次成功读取只记一条（重读缓存移到最前、不重复）、最新一篇在前、`DELETE /api/history?url=…` 删一条、缺 `url` 返回 `400`「缺少 url」、`POST /api/history` 返回 `405`、`DELETE /api/history` 清空。`browser-test.mjs` 的对应断言：左上角品牌按钮打开历史弹窗且当前文章排第一并标「正在阅读」、计数与「清空历史」可用、关闭按钮、点当前条目只关闭弹窗不重载、移动端弹窗适配 390px、清空需要两次点击且清空后显示空状态与禁用按钮（只在自起服务实例上做破坏性清空）。
+
+订阅与 docsify 目录段（夹具提供 RSS `/feed.xml`、Atom `/atom.xml`、带 `<link>` 的 `/blog/`、无 `<link>` 的 `/nofeed/`、docsify 文档站 `/docs/`；另起一个只提供坏 `<link>` + 页面目录下 `/broken/feed.xml` 的小夹具）：`GET /api/subscriptions` 初始为空、从网站地址发现 `<link rel="alternate">` 订阅源（标题、条目、摘要去 HTML、作者、时间、相对链接补全）、同一订阅源再订一次是更新（`existed:true`）、标记单条已读 / 整个源已读、刷新保留已读标记、`refresh` 单个与全部、无 `<link>` 时按常见路径找到 `/atom.xml`、坏 `<link>` 时按页面所在目录找到 `/broken/feed.xml`、主服务上找不到订阅源 `422`、空地址 / 非 http(s) `400`、订阅源 404 → `502` 且带状态码、刷新不存在的源 `404`、`DELETE ?id=` 与缺 `id` `400`、`GET /api/subscriptions/refresh` 返回 `405`；docsify 页面的 `meta.doc.nav`（标题、hash 路由、层级、首页链接）与缓存命中时保留 `nav`。`test-extract.mjs` 覆盖 `docsifySidebarUrls` / `parseDocsifySidebar` 纯函数（`?id=` 去重、外链保留、锚点与纯文本分组丢弃、自定义侧栏名、`loadSidebar: false`）。
 
 分批懒翻译段（主测试服务的样例文章 49 行 + OpenAI 兼容隔离子进程的 4 行 fixture）：`meta.batch = 10`、首次请求只发前 10 行、标题随首批翻译、`done.next = 10 / translated = 10 / total = 49 / range = [0,10]`、`progress` 带 `range` 且按整篇计数；循环带 `from: next` 续翻，每批命中缓存、不重翻标题、只翻 `[from, from+10)`、`done` 累计 `translated`、区间依次为 `0-10 10-20 20-30 30-40 40-49`，最后 `next = -1`；完整缓存 `from: 0` 一次性回放全部行且不调用模型；`count: 2` 覆盖批大小、单请求含标题 + 2 行、`from: 2` 命中部分缓存只翻第 3–4 行且不重翻标题、历史只在首批记一条、完整缓存 0 请求、`from: 99` 为 no-op；第一批还没翻出任何一行就被中止（mock 延迟 + `AbortController`）不会留下空缓存，下次打开正常翻译。
 
@@ -295,12 +316,15 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 - 词根词缀库收录出现 ≥2 次或已校订的 375 个词素，少数词素在词库全量 701 个里只出现 1 次、不在库中展示；上游数据来自 PDF 抽取，虽然经过清洗仍可能残留个别不准确的助记或释义。
 - 分类结果、掌握状态与小测统计都只在本机浏览器（分类结果不落盘，掌握状态与小测统计存 `localStorage`），换浏览器或清站点数据后需重新标记。
 - 阅读历史只保存在本机（`reader/data/history.json`，App 里是 SQLite 的 `history` 表），没有多端同步；最多保留 100 条，同一链接只留一条；清空历史不会删译文缓存，反之清缓存也不影响历史。
+- 订阅只保存在本机（`reader/data/subscriptions.json`，App 里是 SQLite `settings` 表的 `subscriptions` 键），没有多端同步，也不自动定时刷新（打开 App / 服务不会在后台拉取，只在点「刷新」或「刷新全部」时联网）；每个源最多 50 条，只保存标题、链接、摘要（纯文本、≤280 字）、作者、时间，不预存正文——点开条目时才抓正文并翻译。只支持 RSS / Atom / RDF / JSON Feed；被反爬拦截的站点（403 / 429 / 503）或连不上的站点会给出原因，页面上的 `<link>` 失效时会多花约 10 s 超时后才去试常见路径。界面没有「全部已读」按钮（接口支持）。docsify 目录只读站点根目录的侧栏文件，不递归子目录的 `_sidebar.md`；目录只在读取时生成，侧栏取不到就不显示按钮。
 
 ## 目录
 
 - `server.mjs` — HTTP 服务（静态资源 + 接口 + 磁盘缓存）
 - `lib/extract.js` — 抓取、编码识别、多候选正文抽取（webxtract text / document、微信、JSON-LD、容器、密度回退）、备选 URL 与移动 UA 重试、URL 校验
-- `lib/extract-core.js` — 抽取辅助纯函数（与 App 共用）：实体解码、`htmlToText`、`markdownText`、拦截页识别、`fallbackUrls`、`weixinContent`、`jsonLdArticleBody`、`containerTexts`、`readabilityText`、`htmlTitle`
+- `lib/extract-core.js` — 抽取辅助纯函数（与 App 共用）：实体解码、`htmlToText`、`markdownText`、拦截页识别、`fallbackUrls`、`weixinContent`、`jsonLdArticleBody`、`containerTexts`、`readabilityText`、`htmlTitle`、docsify 路由 / 侧栏（`docsifyUrls`、`docsifySidebarUrls`、`parseDocsifySidebar`）
+- `lib/feed-core.js` — 订阅纯函数（与 App 共用）：订阅源发现与常见路径回退、feedsmith 解析结果归一化、`parseFeedText`、条目合并、`loadFeed`（输入网页或订阅地址 → 订阅源）
+- `lib/subscriptions.js` — 订阅读写（`reader/data/subscriptions.json`、原子写）：添加 / 删除、刷新合并、标记已读
 - `lib/text.js` — 分句/分行/语言判断
 - `lib/dict.js` — 离线词典：启动时读入 `data/ev/dict.json`，`lookupDict()`（精确 + 屈折还原）、`getDictInfo()`
 - `lib/roots.js` — 词根词缀：cigen 数据清洗与索引、屈折还原（`baseCandidates()`，离线词典也用）、`lookupRoot()`、`classifyLines()`、`getRootLibrary()`
@@ -312,6 +336,6 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 - `lib/words.js` — 单词规范化、查词（离线词典优先，未收录按 provider 走 Hunyuan-MT 或 OpenAI 兼容翻译模型）、对话模型选择、例句（离线词典例句优先，用尽后由对话模型续写）prompt 与 JSON 解析、例句不复用原文的过滤与重试、生词本与收藏例句读写
 - `lib/tts.js` — 复用 mesm-tts 引擎，WAV 编码，音色表
 - `public/` — `index.html` / `style.css` / `app.js`（零依赖，原生 ES 模块）
-- `data/` — 运行时数据：`settings.json`（模型来源，API Key 仅存于此）、`words.json`（查词/例句缓存）、`vocab.json`（生词本）、`favorites.json`（收藏例句，不含原文）、`history.json`（阅读历史）；`cigen/`（词根词缀原始数据 `roots_affixes.json`、`LICENSE`、`SOURCE.md`，只读）；`ev/`（离线词典：`raw/*.jsonl` 7 个词库原始文件、`dict.json` 合并清洗结果、`LICENSE`、`UPSTREAM-README.md`、`SOURCE.md`）
+- `data/` — 运行时数据：`settings.json`（模型来源，API Key 仅存于此）、`words.json`（查词/例句缓存）、`vocab.json`（生词本）、`favorites.json`（收藏例句，不含原文）、`history.json`（阅读历史）、`subscriptions.json`（订阅源与条目）；`cigen/`（词根词缀原始数据 `roots_affixes.json`、`LICENSE`、`SOURCE.md`，只读）；`ev/`（离线词典：`raw/*.jsonl` 7 个词库原始文件、`dict.json` 合并清洗结果、`LICENSE`、`UPSTREAM-README.md`、`SOURCE.md`）
 - `test-extract.mjs`、`test-server.mjs`、`tests/browser-test.mjs` — 抓取管线单元 / 夹具测试、冒烟与端到端测试
 - `out/` — 测试产物（样例文档、TTS 样例、截图；`09-word-card`、`09b-word-card-roots`、`09c-word-card-dictionary`、`10-vocab`、`11-word-card-mobile`、`12-vocab-mobile`、`13-favorites`、`14-favorites-mobile` 为查词（`09` 词典释义 + 模型续写例句，`09b` 词根词缀拆解，`09c` 屈折词卡：原形 / 短语 / 词典例句）、生词本与收藏例句；`15-settings-ollama`、`16-settings-openai`、`16b-settings-openai-thinking`、`17-hero-openai`、`18-settings-mobile` 为模型设置，其中 `16b` 为滚动到底部的关闭思考 / 流式输出选项；`19-classify-article`、`20-classify-library`、`21-classify-flash`、`22-classify-quiz`、`23-classify-mobile`、`24-classify-library-mobile` 为词汇分类学习的四个标签页与移动端抽屉）

@@ -111,17 +111,16 @@ export function markdownText(md) {
 
 /* ---------- docsify docs sites ---------- */
 
-// docsify sites (GitHub Pages docs, window.$docsify + docsify.min.js) ship an empty shell; their script
-// loads the markdown page named by the hash route: #/docs/1.信息化发展 -> docs/1.信息化发展.md,
-// #/ -> README.md. Returns the candidate markdown URLs (best first), or [] for any other page.
-export function docsifyUrls(pageUrl, html) {
+// Shared setup of a docsify page (window.$docsify + docsify.min.js): the page URL, the script's
+// config text, a reader for string options and the site root (basePath, or the page's directory).
+function docsifySite(pageUrl, html) {
   const src = String(html || '')
-  if (!/\$docsify\s*=|docsify(?:\.min)?\.js/i.test(src)) return []
+  if (!/\$docsify\s*=|docsify(?:\.min)?\.js/i.test(src)) return null
   let u
   try {
     u = new URL(pageUrl)
   } catch {
-    return []
+    return null
   }
   const at = src.search(/\$docsify\s*=\s*\{/)
   const end = at < 0 ? -1 : src.indexOf('</script>', at)
@@ -130,24 +129,100 @@ export function docsifyUrls(pageUrl, html) {
     const m = new RegExp(`\\b${name}\\s*:\\s*['"\`]([^'"\`]+)['"\`]`).exec(cfg)
     return m ? m[1] : ''
   }
-  const root = opt('basePath')
-    ? new URL(opt('basePath').replace(/^\/?/, '/'), u.origin)
-    : new URL(u.pathname.replace(/[^/]*$/, ''), u.origin)
+  let root
+  if (opt('basePath')) root = new URL(opt('basePath').replace(/^\/?/, '/'), u.origin)
+  else {
+    // the page's directory: /Proj/ -> /Proj/, /Proj/index.html -> /Proj/, /Proj -> /Proj/
+    let path = u.pathname
+    if (!path.endsWith('/')) {
+      const seg = path.split('/').pop()
+      path = /\.[a-z0-9]+$/i.test(seg) ? path.slice(0, -seg.length) : path + '/'
+    }
+    root = new URL(path || '/', u.origin)
+  }
+  return { u, cfg, opt, root }
+}
+
+function docsifyRoute(u) {
   let route = (u.hash || '').replace(/^#!?/, '').split('?')[0]
   try {
     route = decodeURIComponent(route)
   } catch {
     /* keep the raw route */
   }
+  return route
+}
+
+// docsify sites (GitHub Pages docs, window.$docsify + docsify.min.js) ship an empty shell; their script
+// loads the markdown page named by the hash route: #/docs/1.信息化发展 -> docs/1.信息化发展.md,
+// #/ -> README.md. Returns the candidate markdown URLs (best first), or [] for any other page.
+export function docsifyUrls(pageUrl, html) {
+  const site = docsifySite(pageUrl, html)
+  if (!site) return []
+  const route = docsifyRoute(site.u)
   let file
-  if (!route || route === '/') file = opt('homepage') || 'README.md'
+  if (!route || route === '/') file = site.opt('homepage') || 'README.md'
   else {
     file = route.replace(/^\/+/, '')
-    if (file.endsWith('/')) file += opt('homepage') || 'README.md'
+    if (file.endsWith('/')) file += site.opt('homepage') || 'README.md'
   }
   if (!file) return []
-  if (/\.(?:md|markdown|html?)$/i.test(file)) return [new URL(file, root).href]
-  return [new URL(file + '.md', root).href, new URL(file + '/README.md', root).href]
+  if (/\.(?:md|markdown|html?)$/i.test(file)) return [new URL(file, site.root).href]
+  return [new URL(file + '.md', site.root).href, new URL(file + '/README.md', site.root).href]
+}
+
+// The docsify sidebar (loadSidebar: true, or a custom file name) lives at the site root. Returns the
+// candidate URLs, or [] when the page is not docsify or has no sidebar.
+export function docsifySidebarUrls(pageUrl, html) {
+  const site = docsifySite(pageUrl, html)
+  if (!site) return []
+  if (/\bloadSidebar\s*:\s*false\b/.test(site.cfg)) return []
+  const opt = site.opt('loadSidebar')
+  const file = /\.(?:md|markdown)$/i.test(opt) ? opt : '_sidebar.md'
+  return [new URL(file.replace(/^\/+/, ''), site.root).href]
+}
+
+// docsify sidebar markdown -> [{ title, url, depth }]: one entry per link, in page order. Links become
+// hash routes on the site (#/docs/x); absolute http(s) links are kept as they are; in-page anchors and
+// plain text group headings are dropped.
+export function parseDocsifySidebar(md, pageUrl, html) {
+  const site = docsifySite(pageUrl, html)
+  if (!site) return []
+  const base = site.root.href.replace(/\/?$/, '/')
+  const homepage = site.opt('homepage') || 'README.md'
+  const src = String(md || '')
+    .replace(/\r/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/^---\n[\s\S]*?\n---\n/, '')
+  const out = []
+  const seen = new Set()
+  for (const raw of src.split('\n')) {
+    const m = /^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$/.exec(raw)
+    if (!m) continue
+    const depth = Math.min(3, Math.floor(m[1].replace(/\t/g, '  ').length / 2))
+    const link = /\[([^\]]+)\]\(([^)\s]+)(?:\s+['"][^'"]*['"])?\)/.exec(m[2])
+    if (!link) continue
+    const title = decodeEntities(link[1].replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/[*_`]/g, '')).replace(/\s+/g, ' ').trim()
+    if (!title) continue
+    const href = link[2].replace(/^<|>$/g, '').trim()
+    let url = ''
+    if (/^https?:\/\//i.test(href)) url = href
+    else if (href.startsWith('#')) continue
+    else {
+      let route = href.replace(/[?#].*$/, '').replace(/^\/+/, '')
+      if (route.endsWith('/')) route += homepage
+      route = route.replace(/\.(?:md|markdown|html?)$/i, '')
+      try {
+        url = new URL(base + '#/' + route).href
+      } catch {
+        continue
+      }
+    }
+    if (seen.has(url)) continue
+    seen.add(url)
+    out.push({ title, url, depth })
+  }
+  return out
 }
 
 // Markdown of a docs page -> plain text, one block per line: frontmatter, images, table rules and

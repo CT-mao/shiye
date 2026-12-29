@@ -3,6 +3,7 @@
 // Uses the bundled assets read from disk, the in-memory storage adapter, and the real network for Ollama (if running).
 // When the desktop reader server (http://127.0.0.1:8081) is up, responses are compared with it field by field.
 import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { boot } from './src/boot.js'
@@ -300,6 +301,100 @@ const hist4 = await get('/api/history')
 ok(hClear.status === 200 && hClear.j.count === 0 && hist4.j.items.length === 0, 'history: DELETE /api/history clears the list')
 ok((await storage.articleGet(key)) !== null && (await storage.articleGet(key2)) !== null, 'history: clearing history keeps the translated-article cache')
 ok((await call('POST', '/api/history', {})).status === 405, 'error: POST /api/history -> 405')
+
+/* ---------- subscriptions (RSS / Atom) and docsify nav ---------- */
+
+{
+  const fx = createServer((req, res) => {
+    const path = (req.url || '').split('?')[0]
+    const send = (type, body) => {
+      res.writeHead(200, { 'content-type': type, 'access-control-allow-origin': '*' })
+      res.end(body)
+    }
+    const FX_ = `http://127.0.0.1:${fx.address().port}`
+    if (path === '/subs/feed.xml') {
+      return send(
+        'application/rss+xml; charset=utf-8',
+        `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>本地测试订阅</title><link>${FX_}/</link><description>d</description>
+        <item><title>第一篇 &amp; 标题</title><link>${FX_}/one</link><guid isPermaLink="false">tag:one</guid><pubDate>Mon, 29 Dec 2026 10:00:00 GMT</pubDate><dc:creator>张三</dc:creator><description><![CDATA[<p>摘要 <b>一</b></p>]]></description></item>
+        <item><title>第二篇</title><link>/two</link><pubDate>Sun, 28 Dec 2026 10:00:00 GMT</pubDate></item></channel></rss>`,
+      )
+    }
+    if (path === '/blog/') {
+      return send(
+        'text/html; charset=utf-8',
+        `<!doctype html><html><head><meta charset="utf-8"><title>博客</title><link rel="alternate" type="application/rss+xml" title="RSS" href="/subs/feed.xml"></head><body><p>博客首页</p></body></html>`,
+      )
+    }
+    if (path === '/plain') return send('text/html; charset=utf-8', '<!doctype html><html><head><title>无订阅</title></head><body><p>没有订阅源</p></body></html>')
+    if (path === '/docs/_sidebar.md') return send('text/markdown; charset=utf-8', '- [首页](/)\n- [Guide](guide)\n  - [Second](guide2.md)\n')
+    if (path === '/docs/guide.md') {
+      return send('text/markdown; charset=utf-8', '# Guide\n\nThis guide chapter explains how the local documentation site works.\n\n- First item\n- Second item\n')
+    }
+    if (path === '/docs/guide2.md') return send('text/markdown; charset=utf-8', '# Second\n\nAnother chapter of the local documentation site, with enough words to be a page.\n')
+    if (path === '/docs/') {
+      return send(
+        'text/html; charset=utf-8',
+        '<!doctype html><html><head><title>本地文档站</title></head><body><div id="app"></div><script>window.$docsify = { loadSidebar: true }</script><script src="./static/docsify.min.js"></script></body></html>',
+      )
+    }
+    res.writeHead(404, { 'content-type': 'text/plain' })
+    res.end('not found')
+  })
+  await new Promise((r) => fx.listen(0, '127.0.0.1', r))
+  const FX = `http://127.0.0.1:${fx.address().port}`
+  try {
+    const s0 = await get('/api/subscriptions')
+    ok(s0.status === 200 && Array.isArray(s0.j.feeds) && s0.j.feeds.length === 0, 'subscriptions: empty at first')
+    const s1 = await post('/api/subscriptions', { url: FX + '/blog/' })
+    const f1 = s1.j.feed
+    ok(
+      s1.status === 200 && f1?.title === '本地测试订阅' && f1.items?.length === 2 && f1.unread === 2 && f1.existed === false &&
+        f1.items[0].title === '第一篇 & 标题' && f1.items[0].url === FX + '/one' && f1.items[0].summary === '摘要 一' &&
+        f1.items[0].author === '张三' && f1.items[0].publishedAt === '2026-12-29T10:00:00.000Z' && f1.items[1].url === FX + '/two',
+      'subscriptions: a site URL finds its <link rel="alternate"> feed; items normalised, newest first',
+      JSON.stringify({ status: s1.status, title: f1?.title, error: s1.j.error }),
+    )
+    const s2 = await post('/api/subscriptions', { url: FX + '/subs/feed.xml' })
+    ok(s2.status === 200 && s2.j.feed.id === f1.id && s2.j.feed.existed === true, 'subscriptions: the same feed again updates instead of duplicating')
+    const s3 = await post('/api/subscriptions/read', { id: f1.id, itemId: f1.items[0].id })
+    ok(s3.status === 200 && s3.j.feed.unread === 1 && s3.j.feed.items[0].read === true && s3.j.feed.items[1].read === false, 'subscriptions: mark one item read')
+    const s4 = await post('/api/subscriptions/refresh', { id: f1.id })
+    ok(
+      s4.status === 200 && s4.j.feeds?.length === 1 && s4.j.feeds[0].unread === 1 && s4.j.feeds[0].items[0].read === true && !s4.j.feeds[0].error,
+      'subscriptions: refresh keeps the read flags',
+    )
+    const saved = JSON.parse((await storage.getSetting('subscriptions')) || '{}')
+    ok(saved.feeds?.length === 1 && saved.feeds[0].items[0].read === true, 'subscriptions: stored in the settings table')
+    const s5 = await post('/api/subscriptions', { url: FX + '/plain' })
+    ok(s5.status === 422 && /没有在这个页面找到/.test(s5.j.error || ''), 'subscriptions: a page without a feed -> 422', s5.j.error)
+    ok((await post('/api/subscriptions', { url: '' })).status === 400, 'error: subscription without url -> 400')
+    ok((await post('/api/subscriptions/refresh', { id: 'nope' })).status === 404, 'error: refresh unknown subscription -> 404')
+    const s6 = await post('/api/subscriptions/read', { id: f1.id })
+    ok(s6.status === 200 && s6.j.feed.unread === 0 && s6.j.feed.items.every((x) => x.read), 'subscriptions: mark the whole feed read')
+    const s7 = await del('/api/subscriptions?id=' + encodeURIComponent(f1.id))
+    ok(s7.status === 200 && s7.j.count === 0 && (await get('/api/subscriptions')).j.feeds.length === 0, 'subscriptions: DELETE ?id= removes the feed')
+    ok((await del('/api/subscriptions?id=')).status === 400, 'error: subscription delete without id -> 400')
+
+    // docsify: the sidebar comes back as nav on the read meta (and survives in the article cache)
+    const nd = (j) => String(j).trim().split('\n').map((l) => JSON.parse(l))
+    const dx = await post('/api/read', { url: FX + '/docs/#/guide' })
+    const dxEv = nd(dx.j)
+    ok(
+      dx.status === 200 && dxEv[0]?.type === 'meta' && dxEv[0].doc.nav?.length === 3 && dxEv[0].doc.nav[0].url === FX + '/docs/#/' &&
+        dxEv[0].doc.nav[1].title === 'Guide' && dxEv[0].doc.nav[1].url === FX + '/docs/#/guide' && dxEv[0].doc.nav[2].title === 'Second' &&
+        dxEv[0].doc.nav[2].url === FX + '/docs/#/guide2' && dxEv[0].doc.nav[2].depth === 1 && dxEv[0].doc.lines.length > 0,
+      'read: docsify meta carries the site table of contents (nav)',
+      JSON.stringify(dxEv[0]?.doc?.nav),
+    )
+    const dx2 = await post('/api/read', { url: FX + '/docs/#/guide' })
+    const dx2Ev = nd(dx2.j)
+    ok(dx2.status === 200 && dx2Ev[0]?.cached === true && dx2Ev[0].doc.nav?.length === 3, 'read: a cached docsify read keeps the nav', JSON.stringify(dx2Ev[0]?.doc?.nav))
+    await del('/api/history')
+  } finally {
+    fx.close()
+  }
+}
 
 /* ---------- lazy translation: batches of 10 lines, from / done.next, partial cache ---------- */
 

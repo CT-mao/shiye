@@ -12,6 +12,7 @@
     "test:app": "npm --prefix app run test:api"
   },
   "dependencies": {
+    "feedsmith": "^3.1.0",
     "webxtract": "^0.0.7"
   }
 }

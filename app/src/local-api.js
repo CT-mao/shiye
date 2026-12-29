@@ -18,6 +18,7 @@ import {
 } from './core/words.js'
 import { startRead } from './core/read.js'
 import { listHistory, removeHistory, clearHistory } from './core/history.js'
+import { listSubscriptions, addSubscription, removeSubscription, refreshSubscriptions, markSubscriptionRead } from './core/subscriptions.js'
 import { synthesize, voiceList, SAMPLE_RATE } from './core/tts.js'
 import { isProviderUnavailable } from './core/translate.js'
 
@@ -175,6 +176,20 @@ export async function handleApi(method, target, body, { signal } = {}) {
         return await queryDelete(() => clearHistory())
       }
       return json(405, { error: 'method not allowed' })
+    }
+    if (p === '/api/subscriptions') {
+      if (m === 'GET') return json(200, { feeds: await listSubscriptions() })
+      if (m === 'POST') return await jsonPost(() => addSubscription(b.url, { signal }).then((feed) => ({ feed })))
+      if (m === 'DELETE') return await queryDelete(() => removeSubscription(url.searchParams.get('id') || ''))
+      return json(405, { error: 'method not allowed' })
+    }
+    if (p === '/api/subscriptions/refresh') {
+      if (m !== 'POST') return json(405, { error: 'method not allowed' })
+      return await jsonPost(() => refreshSubscriptions(b.id, { signal }).then((feeds) => ({ feeds })))
+    }
+    if (p === '/api/subscriptions/read') {
+      if (m !== 'POST') return json(405, { error: 'method not allowed' })
+      return await jsonPost(() => markSubscriptionRead(b.id, b.itemId).then((feed) => ({ feed })))
     }
     if (p === '/api/read') {
       if (m !== 'POST') return json(405, { error: 'method not allowed' })

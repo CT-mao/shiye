@@ -23,6 +23,7 @@ import { lookupWord, generateExamples, getVocab, addVocab, removeVocab, getFavor
 import { classifyLines, lookupRoot, getRootLibrary } from './lib/roots.js'
 import { getDictInfo } from './lib/dict.js'
 import { addHistory, listHistory, removeHistory, clearHistory } from './lib/history.js'
+import { listSubscriptions, addSubscription, removeSubscription, refreshSubscriptions, markSubscriptionRead } from './lib/subscriptions.js'
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)))
 const PUBLIC = join(ROOT, 'public')
@@ -235,6 +236,7 @@ async function handleRead(req, res) {
       lang: doc.lang,
       lines: doc.lines,
       truncated: doc.truncated,
+      nav: doc.nav || [],
       model,
     },
     cached: cachedHit,
@@ -302,6 +304,7 @@ async function handleRead(req, res) {
         en,
         titleEn,
         truncated: doc.truncated,
+        nav: doc.nav || [],
         ts: Date.now(),
       })
       return finish()
@@ -357,6 +360,7 @@ async function handleRead(req, res) {
         en,
         titleEn,
         truncated: doc.truncated,
+        nav: doc.nav || [],
         ts: Date.now(),
       })
     }
@@ -578,6 +582,26 @@ const server = createServer(async (req, res) => {
       }
       return sendJson(res, 405, { error: 'method not allowed' })
     }
+    if (p === '/api/subscriptions') {
+      if (req.method === 'GET') return sendJson(res, 200, { feeds: await listSubscriptions() })
+      if (req.method === 'POST') return await handleJsonPost(req, res, async (body) => ({ feed: await addSubscription(body.url) }))
+      if (req.method === 'DELETE') {
+        try {
+          return sendJson(res, 200, await removeSubscription(url.searchParams.get('id') || ''))
+        } catch (e) {
+          return sendJson(res, e.status || 400, { error: e.message })
+        }
+      }
+      return sendJson(res, 405, { error: 'method not allowed' })
+    }
+    if (p === '/api/subscriptions/refresh') {
+      if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+      return await handleJsonPost(req, res, async (body) => ({ feeds: await refreshSubscriptions(body.id) }))
+    }
+    if (p === '/api/subscriptions/read') {
+      if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+      return await handleJsonPost(req, res, async (body) => ({ feed: await markSubscriptionRead(body.id, body.itemId) }))
+    }
     if (p === '/api/read') {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
       return await handleRead(req, res)
@@ -610,6 +634,7 @@ server.listen(PORT, HOST, () => {
   console.log(`  dict:   GET /api/dict/info (offline english-vocabulary: ${getDictInfo().words} words) · POST /api/word · POST /api/examples`)
   console.log(`  word:   POST http://localhost:${PORT}/api/word {word} · POST /api/examples {word, context}`)
   console.log(`  vocab:  GET|POST|DELETE http://localhost:${PORT}/api/vocab · GET|POST|DELETE /api/favorites`)
+  console.log(`  feeds:  GET|POST|DELETE /api/subscriptions · POST /api/subscriptions/refresh · POST /api/subscriptions/read`)
   console.log(`  roots:  GET /api/roots/library · GET /api/roots/lookup?word= · POST /api/roots/classify {title, lines}`)
   console.log(`  tts:    GET|POST http://localhost:${PORT}/api/tts {text, voice}`)
   console.log(`  models: GET|POST http://localhost:${PORT}/api/settings · POST /api/settings/test (active: ${publicSettings().active})`)

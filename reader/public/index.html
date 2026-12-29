@@ -51,6 +51,14 @@
         </svg>
         <span class="model-btn-label">设置</span>
       </button>
+      <button class="vocab-btn" id="subs-btn" type="button" aria-label="打开订阅" title="订阅" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5.2 11.6a7.2 7.2 0 0 1 7.2 7.2M5.2 5.6a13.2 13.2 0 0 1 13.2 13.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <circle cx="6.1" cy="17.9" r="1.6" fill="currentColor"/>
+        </svg>
+        <span class="vocab-btn-label">订阅</span>
+        <span class="vocab-count" id="subs-count" hidden>0</span>
+      </button>
       <button class="vocab-btn" id="vocab-btn" type="button" aria-label="打开生词本">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M6.6 4.5h10.9a1 1 0 0 1 1 1v14l-6.45-3.6L5.6 19.5v-14a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
@@ -111,10 +119,16 @@
 
     <section class="doc" id="view-doc" hidden aria-labelledby="doc-title">
       <div class="doc-top">
-        <button class="btn-ghost" id="back-btn" type="button">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5.5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          换一个链接
-        </button>
+        <div class="doc-top-left">
+          <button class="btn-ghost" id="back-btn" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5.5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            换一个链接
+          </button>
+          <button class="btn-ghost doc-nav-btn" id="doc-nav-btn" type="button" aria-haspopup="dialog" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h9M4.5 12h9M4.5 17.5h9M17.2 6.5h2.3M17.2 12h2.3M17.2 17.5h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            目录<span class="doc-nav-count" id="doc-nav-count"></span>
+          </button>
+        </div>
         <p class="doc-source" id="doc-source"></p>
       </div>
 
@@ -285,6 +299,50 @@
     </div>
     <div class="vocab-panel cl-panel" id="cl-panel-quiz" role="tabpanel" aria-labelledby="cl-tab-quiz" tabindex="0" hidden>
       <div class="cl-pad" id="cl-quiz-body"></div>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog nav-dialog" id="nav-dialog" closedby="any" aria-labelledby="nav-title">
+    <div class="vocab-head">
+      <div>
+        <h1 id="nav-title">目录</h1>
+        <p class="dialog-sub" id="nav-sub"></p>
+      </div>
+      <button class="icon-btn vocab-close" id="nav-close" type="button" aria-label="关闭目录">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="vocab-panel" id="nav-panel" tabindex="0">
+      <ol class="nav-list" id="nav-list"></ol>
+      <p class="vocab-empty" id="nav-empty" hidden>这个页面没有目录。</p>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog subs-dialog" id="subs-dialog" closedby="any" aria-labelledby="subs-title">
+    <div class="vocab-head">
+      <div>
+        <h1 id="subs-title">订阅</h1>
+        <p class="dialog-sub">RSS / Atom 订阅源，点开条目即可阅读</p>
+      </div>
+      <button class="icon-btn vocab-close" id="subs-close" type="button" aria-label="关闭订阅">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <form class="subs-form" id="subs-form" novalidate>
+      <label for="subs-url" class="visually-hidden">订阅链接</label>
+      <input class="input" id="subs-url" name="url" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false"
+             placeholder="粘贴 RSS 链接，或输入网站地址" aria-describedby="subs-hint">
+      <button class="wp-btn wp-btn-primary" id="subs-add" type="submit">订阅</button>
+    </form>
+    <p class="vocab-hint subs-hint" id="subs-hint">输入网站地址时会自动查找它的 RSS / Atom 订阅源。</p>
+    <p class="subs-status" id="subs-status" role="status" aria-live="polite" hidden></p>
+    <div class="vocab-panel" id="subs-panel" tabindex="0">
+      <ul class="subs-list" id="subs-list"></ul>
+      <p class="vocab-empty" id="subs-empty">还没有订阅。输入一个 RSS 链接，或一个带订阅源的网站地址。</p>
+    </div>
+    <div class="history-foot">
+      <span class="history-count" id="subs-count-text"></span>
+      <button class="btn-ghost" id="subs-refresh" type="button" disabled>刷新全部</button>
     </div>
   </dialog>
 

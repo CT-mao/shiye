@@ -14,6 +14,8 @@ import {
   pageObstacle,
   fallbackUrls,
   docsifyUrls,
+  docsifySidebarUrls,
+  parseDocsifySidebar,
   containerTexts,
   decodeJsString,
   readJsStringAt,
@@ -179,6 +181,46 @@ ok(
     'docsifyUrls: index.html page and ?query in the route ignored',
   )
   ok(docsifyUrls('https://example.github.io/Proj/', '<html><body><div id="app"></div></body></html>').length === 0, 'docsifyUrls: a plain SPA shell is not docsify')
+}
+{
+  const shell = '<script>window.$docsify = { loadSidebar: true, name: \'Info-System-PMP\' }</script><script src="./static/docsify.min.js"></script>'
+  const side = docsifySidebarUrls('https://beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展', shell)
+  ok(side.length === 1 && side[0] === 'https://beiding110.github.io/Info-System-PMP/_sidebar.md', 'docsifySidebarUrls: _sidebar.md at the site root', side.join(' , '))
+  const custom = '<script>window.$docsify = { loadSidebar: \'summary.md\' }</script>'
+  ok(
+    docsifySidebarUrls('https://example.github.io/Proj/#/a', custom)[0] === 'https://example.github.io/Proj/summary.md',
+    'docsifySidebarUrls: custom sidebar file name',
+  )
+  ok(docsifySidebarUrls('https://example.github.io/Proj/#/a', '<script>window.$docsify = { loadSidebar: false }</script>').length === 0, 'docsifySidebarUrls: no sidebar when loadSidebar is false')
+  ok(docsifySidebarUrls('https://example.github.io/Proj/', '<html><body></body></html>').length === 0, 'docsifySidebarUrls: a plain page has no sidebar')
+
+  const md = [
+    '# 目录',
+    '',
+    '- [首页](/)',
+    '- [1. 信息化发展](docs/1.信息化发展)',
+    '  - [1.1 信息系统](docs/1.信息化发展?id=信息系统)',
+    '- [2. 信息技术](docs/2.信息技术.md)',
+    '  - [2.1 **外部**链接](https://example.com/x)',
+    '- [锚点](#top)',
+    '- 纯文本分组',
+    '* [绝对路径](/docs/3.md)',
+  ].join('\n')
+  const nav = parseDocsifySidebar(md, 'https://beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展', shell)
+  const want = [
+    ['首页', 'https://beiding110.github.io/Info-System-PMP/#/'],
+    ['1. 信息化发展', encodeURI('https://beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展')],
+    ['2. 信息技术', encodeURI('https://beiding110.github.io/Info-System-PMP/#/docs/2.信息技术')],
+    ['2.1 外部链接', 'https://example.com/x'],
+    ['绝对路径', 'https://beiding110.github.io/Info-System-PMP/#/docs/3'],
+  ]
+  // the ?id=… heading link points at the same page as its chapter, so it is not listed twice
+  ok(
+    nav.length === want.length && want.every(([t, u], i) => nav[i].title === t && nav[i].url === u) && nav[3].depth === 1 && nav[0].depth === 0,
+    'parseDocsifySidebar: links -> hash routes, nested depth, external links kept, anchors/plain text dropped',
+    JSON.stringify(nav),
+  )
+  ok(parseDocsifySidebar('', 'https://beiding110.github.io/Info-System-PMP/', shell).length === 0, 'parseDocsifySidebar: an empty sidebar gives no entries')
 }
 {
   const md = '---\ntitle: x\n---\n# 标题\n\n正文 **加粗** 和 [链接](https://x.test) ![图](a.png)\n\n| 列一 | 列二 |\n| --- | --- |\n| 甲 | 乙 |\n\n```js\nconst a = 1\n```\n\n> 引用\n\n- [ ] 待办\n'
@@ -383,18 +425,43 @@ try {
     '<script>window.$docsify = { loadSidebar: true, name: \'Info-System-PMP\', search: { paths: \'auto\' } }</script>' +
     '<script src="./static/docsify.min.js"></script></body></html>'
   const DOCSIFY_MD = '# 1. 信息化发展\n\n## 信息\n\n- 不是物质，不是能量\n\n## 信息系统\n\n- 生命周期：系统规划、系统分析、系统设计\n'
+  const DOCSIFY_SIDEBAR = '- [首页](/)\n- [1. 信息化发展](docs/1.信息化发展)\n  - [1.1 信息系统](docs/1.信息化发展?id=信息系统)\n- [2. 信息技术](docs/2.信息技术)\n'
   const calls5c = stub((url) =>
-    url.endsWith('.md')
-      ? reply(200, DOCSIFY_MD, url, 'text/markdown; charset=utf-8')
-      : reply(200, DOCSIFY_SHELL, 'https://beiding110.github.io/Info-System-PMP/'),
+    url.endsWith('/_sidebar.md')
+      ? reply(200, DOCSIFY_SIDEBAR, url, 'text/markdown; charset=utf-8')
+      : url.endsWith('.md')
+        ? reply(200, DOCSIFY_MD, url, 'text/markdown; charset=utf-8')
+        : reply(200, DOCSIFY_SHELL, 'https://beiding110.github.io/Info-System-PMP/'),
   )
   const doc5c = await fetchArticle('https://beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展')
   ok(
     doc5c.extractor === 'docsify' && doc5c.title === '1. 信息化发展' && doc5c.lines.includes('不是物质，不是能量') &&
-      doc5c.site === 'beiding110.github.io' && calls5c.length === 2 &&
-      calls5c[1].url === encodeURI('https://beiding110.github.io/Info-System-PMP/docs/1.信息化发展.md'),
+      doc5c.site === 'beiding110.github.io' && calls5c.length === 3 &&
+      calls5c[1].url === encodeURI('https://beiding110.github.io/Info-System-PMP/docs/1.信息化发展.md') &&
+      calls5c[2].url === 'https://beiding110.github.io/Info-System-PMP/_sidebar.md',
     'docsify: markdown page read via the hash route (the response URL has no hash)',
     calls5c.map((c) => c.url).join(' , '),
+  )
+  ok(
+    Array.isArray(doc5c.nav) && doc5c.nav.length === 3 && doc5c.nav[1].title === '1. 信息化发展' &&
+      doc5c.nav[1].url === encodeURI('https://beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展') && doc5c.nav[2].title === '2. 信息技术',
+    'docsify: the site sidebar comes back as nav (all chapters, hash routes, depth)',
+    JSON.stringify(doc5c.nav),
+  )
+
+  // 5c-2. a docsify page without a sidebar still reads, just without a table of contents
+  const calls5e = stub((url) =>
+    url.endsWith('/_sidebar.md')
+      ? reply(404, 'Not found', url)
+      : url.endsWith('.md')
+        ? reply(200, DOCSIFY_MD, url, 'text/markdown; charset=utf-8')
+        : reply(200, DOCSIFY_SHELL, 'https://beiding110.github.io/Info-System-PMP/'),
+  )
+  const doc5e = await fetchArticle('https://beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展')
+  ok(
+    doc5e.extractor === 'docsify' && Array.isArray(doc5e.nav) && doc5e.nav.length === 0 && calls5e.length === 3,
+    'docsify: a missing sidebar leaves nav empty and the page readable',
+    JSON.stringify({ nav: doc5e.nav, calls: calls5e.length }),
   )
 
   // 5d. docsify route whose markdown file does not exist (the site shows its own "Not found")

@@ -15,6 +15,25 @@ const el = {
   engineText: $('engine-text'),
   themeToggle: $('theme-toggle'),
   back: $('back-btn'),
+  docNavBtn: $('doc-nav-btn'),
+  docNavCount: $('doc-nav-count'),
+  navDialog: $('nav-dialog'),
+  navClose: $('nav-close'),
+  navList: $('nav-list'),
+  navSub: $('nav-sub'),
+  navEmpty: $('nav-empty'),
+  subsBtn: $('subs-btn'),
+  subsCount: $('subs-count'),
+  subsDialog: $('subs-dialog'),
+  subsClose: $('subs-close'),
+  subsForm: $('subs-form'),
+  subsUrl: $('subs-url'),
+  subsAdd: $('subs-add'),
+  subsStatus: $('subs-status'),
+  subsList: $('subs-list'),
+  subsEmpty: $('subs-empty'),
+  subsCountText: $('subs-count-text'),
+  subsRefresh: $('subs-refresh'),
   docTitle: $('doc-title'),
   docTitleEn: $('doc-title-en'),
   docSource: $('doc-source'),
@@ -161,6 +180,8 @@ const state = {
   favorites: [],
   history: [],
   historyConfirm: false,
+  nav: [],
+  subs: [],
   playingEx: '',
   word: null,
   wordToken: 0,
@@ -217,6 +238,9 @@ bindEvents()
 bindSettings()
 bindClassify()
 bindHistory()
+bindNav()
+bindSubs()
+loadSubsBadge()
 loadConfig()
 loadVocab()
 loadFavorites()
@@ -1250,6 +1274,12 @@ function renderDoc(doc, cached) {
     .filter(Boolean)
     .join(' · ')
 
+  // docsify sites come with their sidebar: every chapter of the site, opened through the reader
+  state.nav = Array.isArray(doc.nav) ? doc.nav : []
+  el.docNavBtn.hidden = state.nav.length === 0
+  el.docNavCount.textContent = state.nav.length ? String(state.nav.length) : ''
+  if (el.navDialog.open) el.navDialog.close()
+
   el.docMeta.replaceChildren()
   const chips = [
     `${doc.lines.length} 行`,
@@ -1403,6 +1433,7 @@ function stopTranslation() {
 function goBack() {
   closeWordCard()
   if (el.classifyDialog.open) el.classifyDialog.close()
+  if (el.navDialog.open) el.navDialog.close()
   resetClassify()
   state.readAbort?.abort()
   state.readAbort = null
@@ -2350,6 +2381,314 @@ async function onHistoryClear() {
   } catch (e) {
     toast(e.message || '清空失败')
   }
+}
+
+/* ---------- table of contents (docsify sites) ---------- */
+
+const REFRESH_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+// Same page? URLs are compared as parsed URLs so that encoded and raw forms of a route match.
+function sameDocUrl(a, b) {
+  if (!a || !b) return false
+  if (a === b) return true
+  try {
+    const x = new URL(a)
+    const y = new URL(b)
+    return x.origin === y.origin && x.pathname === y.pathname && x.search === y.search && x.hash === y.hash
+  } catch {
+    return false
+  }
+}
+
+function bindNav() {
+  el.docNavBtn.addEventListener('click', openNav)
+  el.navClose.addEventListener('click', () => el.navDialog.close())
+  el.navList.addEventListener('click', onNavClick)
+  bindLightDismiss(el.navDialog)
+}
+
+function openNav() {
+  if (!state.nav.length) return
+  closeWordCard()
+  el.navSub.textContent = `${state.doc?.site || ''} · ${state.nav.length} 章`
+  el.navList.replaceChildren(
+    ...state.nav.map((item) => {
+      const li = document.createElement('li')
+      li.className = 'nav-item'
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'nav-open'
+      btn.dataset.navUrl = item.url
+      btn.style.setProperty('--nav-depth', String(Math.min(3, Number(item.depth) || 0)))
+      btn.textContent = item.title
+      if (sameDocUrl(item.url, state.doc?.url) || sameDocUrl(item.url, state.doc?.finalUrl)) {
+        btn.classList.add('is-current')
+        btn.setAttribute('aria-current', 'page')
+      }
+      li.append(btn)
+      return li
+    }),
+  )
+  el.navEmpty.hidden = state.nav.length > 0
+  if (!el.navDialog.open) el.navDialog.showModal()
+  el.navList.querySelector('.is-current')?.scrollIntoView({ block: 'center' })
+}
+
+function onNavClick(e) {
+  const btn = e.target.closest?.('[data-nav-url]')
+  if (!btn) return
+  const url = btn.dataset.navUrl
+  el.navDialog.close()
+  if (sameDocUrl(url, state.doc?.url) || sameDocUrl(url, state.doc?.finalUrl)) return
+  el.input.value = url
+  startRead(url)
+}
+
+/* ---------- subscriptions (RSS / Atom) ---------- */
+
+function bindSubs() {
+  el.subsBtn.addEventListener('click', openSubs)
+  el.subsClose.addEventListener('click', () => el.subsDialog.close())
+  el.subsForm.addEventListener('submit', onSubsAdd)
+  el.subsRefresh.addEventListener('click', () => refreshSubs(''))
+  el.subsList.addEventListener('click', onSubsListClick)
+  bindLightDismiss(el.subsDialog)
+}
+
+function subsStatus(text) {
+  el.subsStatus.textContent = text || ''
+  el.subsStatus.hidden = !text
+}
+
+function updateSubsBadge(feeds) {
+  const unread = feeds.reduce((n, f) => n + (Number(f.unread) || 0), 0)
+  el.subsCount.textContent = unread > 99 ? '99+' : String(unread)
+  el.subsCount.hidden = unread === 0
+  el.subsBtn.title = unread ? `订阅 · ${unread} 条未读` : '订阅'
+}
+
+async function loadSubsBadge() {
+  try {
+    const res = await fetch('/api/subscriptions', { headers: { accept: 'application/json' } })
+    if (!res.ok) return
+    const j = await res.json()
+    updateSubsBadge(Array.isArray(j.feeds) ? j.feeds : [])
+  } catch {}
+}
+
+async function openSubs() {
+  closeWordCard()
+  if (!el.subsDialog.open) el.subsDialog.showModal()
+  subsStatus('')
+  el.subsList.replaceChildren()
+  el.subsEmpty.hidden = false
+  el.subsEmpty.textContent = '正在读取…'
+  el.subsCountText.textContent = ''
+  el.subsRefresh.disabled = true
+  try {
+    const res = await fetch('/api/subscriptions', { headers: { accept: 'application/json' } })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const j = await res.json()
+    state.subs = Array.isArray(j.feeds) ? j.feeds : []
+    updateSubsBadge(state.subs)
+  } catch {
+    state.subs = []
+    el.subsEmpty.textContent = '无法读取订阅'
+  }
+  if (el.subsDialog.open) renderSubs()
+}
+
+function renderSubs() {
+  const feeds = state.subs
+  el.subsList.replaceChildren(...feeds.map(subsFeed))
+  el.subsEmpty.hidden = feeds.length > 0
+  if (!feeds.length) el.subsEmpty.textContent = '还没有订阅。输入一个 RSS 链接，或一个带订阅源的网站地址。'
+  const unread = feeds.reduce((n, f) => n + (Number(f.unread) || 0), 0)
+  el.subsCountText.textContent = feeds.length ? `${feeds.length} 个订阅 · ${unread} 条未读` : ''
+  el.subsRefresh.disabled = feeds.length === 0 || el.subsDialog.classList.contains('is-busy')
+}
+
+function subsFeed(feed) {
+  const li = document.createElement('li')
+  li.className = 'subs-feed'
+  li.dataset.feed = feed.id
+
+  const head = document.createElement('div')
+  head.className = 'subs-feed-head'
+  const info = document.createElement('div')
+  info.className = 'subs-feed-info'
+  const title = document.createElement('strong')
+  title.className = 'subs-feed-title'
+  title.textContent = feed.title || hostOf(feed.url)
+  const meta = document.createElement('span')
+  meta.className = 'subs-feed-meta'
+  meta.textContent = [
+    hostOf(feed.url),
+    feed.unread ? `${feed.unread} 条未读` : '已读完',
+    feed.fetchedAt ? formatHistoryTime(feed.fetchedAt) + ' 更新' : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  info.append(title, meta)
+  const refresh = document.createElement('button')
+  refresh.type = 'button'
+  refresh.className = 'wp-icon'
+  refresh.dataset.subsRefresh = feed.id
+  refresh.title = '刷新'
+  refresh.setAttribute('aria-label', `刷新订阅：${feed.title || feed.url}`)
+  refresh.innerHTML = REFRESH_SVG
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.className = 'wp-icon subs-remove'
+  remove.dataset.subsRemove = feed.id
+  remove.title = '删除订阅'
+  remove.setAttribute('aria-label', `删除订阅：${feed.title || feed.url}`)
+  remove.innerHTML = TRASH_SVG
+  head.append(info, refresh, remove)
+  li.append(head)
+
+  if (feed.error) {
+    const err = document.createElement('p')
+    err.className = 'subs-feed-error'
+    err.textContent = `刷新失败：${feed.error}`
+    li.append(err)
+  }
+
+  const items = Array.isArray(feed.items) ? feed.items : []
+  if (!items.length) {
+    const none = document.createElement('p')
+    none.className = 'subs-feed-none'
+    none.textContent = '这个订阅源里还没有文章'
+    li.append(none)
+    return li
+  }
+  const list = document.createElement('ul')
+  list.className = 'subs-items'
+  for (const it of items) {
+    const row = document.createElement('li')
+    row.className = 'subs-item' + (it.read ? ' is-read' : '')
+    const open = document.createElement('button')
+    open.type = 'button'
+    open.className = 'subs-open'
+    open.dataset.subsOpen = feed.id
+    open.dataset.itemId = it.id
+    open.dataset.itemUrl = it.url
+    const t = document.createElement('span')
+    t.className = 'subs-item-title'
+    t.textContent = it.title || it.url
+    const m = document.createElement('span')
+    m.className = 'subs-item-meta'
+    m.textContent = [it.author, formatHistoryTime(Date.parse(it.publishedAt) || 0), it.read ? '已读' : ''].filter(Boolean).join(' · ')
+    open.append(t, m)
+    row.append(open)
+    list.append(row)
+  }
+  li.append(list)
+  return li
+}
+
+async function onSubsAdd(e) {
+  e.preventDefault()
+  const url = el.subsUrl.value.trim()
+  if (!url) {
+    subsStatus('请输入 RSS 链接或网站地址')
+    el.subsUrl.focus()
+    return
+  }
+  if (el.subsDialog.classList.contains('is-busy')) return
+  el.subsDialog.classList.add('is-busy')
+  el.subsAdd.disabled = true
+  el.subsAdd.textContent = '查找中…'
+  subsStatus('正在查找订阅源…')
+  try {
+    const res = await fetch('/api/subscriptions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url }),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `请求失败（HTTP ${res.status}）`)
+    const feed = j.feed
+    state.subs = [feed, ...state.subs.filter((f) => f.id !== feed.id)]
+    el.subsUrl.value = ''
+    subsStatus(`${feed.existed ? '已更新' : '已订阅'}「${feed.title}」· ${feed.items?.length || 0} 篇`)
+    updateSubsBadge(state.subs)
+    if (el.subsDialog.open) renderSubs()
+  } catch (err) {
+    subsStatus(err.message || '订阅失败')
+  } finally {
+    el.subsDialog.classList.remove('is-busy')
+    el.subsAdd.disabled = false
+    el.subsAdd.textContent = '订阅'
+    renderSubs()
+  }
+}
+
+async function refreshSubs(id) {
+  if (el.subsDialog.classList.contains('is-busy')) return
+  el.subsDialog.classList.add('is-busy')
+  subsStatus('正在刷新…')
+  try {
+    const res = await fetch('/api/subscriptions/refresh', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(id ? { id } : {}),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `请求失败（HTTP ${res.status}）`)
+    state.subs = Array.isArray(j.feeds) ? j.feeds : []
+    updateSubsBadge(state.subs)
+    const failed = state.subs.filter((f) => f.error).length
+    subsStatus(failed ? `${failed} 个订阅刷新失败` : '已是最新')
+  } catch (err) {
+    subsStatus(err.message || '刷新失败')
+  } finally {
+    el.subsDialog.classList.remove('is-busy')
+    if (el.subsDialog.open) renderSubs()
+  }
+}
+
+async function removeSubs(id) {
+  const feed = state.subs.find((f) => f.id === id)
+  try {
+    const res = await fetch('/api/subscriptions?id=' + encodeURIComponent(id), { method: 'DELETE' })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || '删除失败')
+    state.subs = state.subs.filter((f) => f.id !== id)
+    updateSubsBadge(state.subs)
+    if (el.subsDialog.open) renderSubs()
+    toast(`已删除订阅「${feed?.title || ''}」`)
+  } catch (err) {
+    subsStatus(err.message || '删除失败')
+  }
+}
+
+async function onSubsListClick(e) {
+  const remove = e.target.closest?.('[data-subs-remove]')
+  if (remove) return removeSubs(remove.dataset.subsRemove)
+  const refresh = e.target.closest?.('[data-subs-refresh]')
+  if (refresh) return refreshSubs(refresh.dataset.subsRefresh)
+  const open = e.target.closest?.('[data-subs-open]')
+  if (!open) return
+  const feedId = open.dataset.subsOpen
+  const url = open.dataset.itemUrl
+  el.subsDialog.close()
+  el.input.value = url
+  // mark the item read (the badge follows); the article itself opens through the normal read flow
+  try {
+    const res = await fetch('/api/subscriptions/read', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: feedId, itemId: open.dataset.itemId }),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (res.ok && j.feed) {
+      state.subs = state.subs.map((f) => (f.id === feedId ? j.feed : f))
+      updateSubsBadge(state.subs)
+    }
+  } catch {}
+  startRead(url)
 }
 
 /* ---------- vocabulary book ---------- */

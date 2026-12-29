@@ -78,7 +78,7 @@
 
 | 表 | 列 | 内容 |
 |---|---|---|
-| `settings` | `key`, `value` | 模型设置（`model` 键存整个 JSON，与桌面版 `settings.json` 同形） |
+| `settings` | `key`, `value` | 模型设置（`model` 键存整个 JSON，与桌面版 `settings.json` 同形）；RSS / Atom 订阅（`subscriptions` 键存整个 JSON，与桌面版 `subscriptions.json` 同形，未新增表） |
 | `words` | `key`, `data`, `updated_at` | 查词 / 例句缓存（每个词一行 JSON，与 `words.json` 同形） |
 | `vocab` | `word`, `meaning`, `phonetic`, `context_sentence/title/url`, `added_at`, `updated_at` | 生词本（单词一行） |
 | `vocab_examples` | `vocab_word`, `ord`, `en`, `zh` | 生词例句（有序） |
@@ -121,7 +121,7 @@
 | M0 桌面版基线 | 抓取 / 翻译 / 朗读 / 查词 / 生词本 / 收藏 / 离线词典 / 词根分类 | ✅ 完成（后续需求已增至 191 + 162 测试） |
 | M1 共享改造 | 可配置 `ollamaUrl`；`DELETE /api/word`；设置弹窗新增 Ollama 地址 | ✅ 完成 |
 | M2 App 运行时 | `src/` 全套、esbuild 打包、TTS 离线化、`dist/` 构建 | ✅ 完成 |
-| M3 自动化测试 | `test-local-api.mjs`（Node，与桌面服务逐字段比对）、`test-browser.mjs`（headless Chrome 跑真实 bundle） | ✅ 95 / 59 通过 |
+| M3 自动化测试 | `test-local-api.mjs`（Node，与桌面服务逐字段比对）、`test-browser.mjs`（headless Chrome 跑真实 bundle） | ✅ 109 / 70 通过 |
 | M4 Android 工程 + APK | `cap add android`、镜像、清单、`assembleDebug` | ✅ 完成（`app-debug.apk` 约 150 MB，含 NeuTTS；不含时为约 70 MB；图标为暖陶土渐变 + 白书页） |
 | M5 真机端到端 | 安装、`adb reverse`、抓取/翻译/查词/TTS/生词本/设置、SQLite 落库、截图 | ✅ Pixel 8（Android 14）真机通过（58 项，含 NeuTTS 原生合成）；模拟器同样通过 |
 | M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | ✅ CI run 52448458570 成功：`shiye-unsigned-ipa`（54.1 MB）；iOS 16/17 闪退修复后 run 52457919450（54.2 MB）；含 NeuTTS 的 run 52465727811（127.0 MB）、含 iOS 16.6 样式修复的 run 52471249813（127.4 MB）与含顶栏安全区修复 + 抓取优化 + docsify 支持的 run 52498807178（23242d9，133,632,044 字节，`verify-ios-neutts.py` ALL PASS：`@rpath/NeuTTS.framework/NeuTTS`、arm64 dylib minos 16.0、ad-hoc 签名、`App.app/neutts/` 与 CodeResources 封存） |
@@ -158,7 +158,8 @@
 
 ## 8. 当前进度（2026-12-29）
 
-- **自动化测试全绿**：`app/test-local-api.mjs` 95 · `app/test-browser.mjs` 59 · `app/test-device.mjs` 59（Pixel 8 / Android 14 / WebView 158）· `reader/test-extract.mjs` 69 · `reader/test-server.mjs` 191 · `reader/tests/browser-test.mjs` 170。
+- **自动化测试全绿**：`app/test-local-api.mjs` 109 · `app/test-browser.mjs` 70 · `app/test-device.mjs` 64（Pixel 8 / Android 14 / WebView 158）· `reader/test-extract.mjs` 77 · `reader/test-server.mjs` 214 · `reader/tests/browser-test.mjs` 170。
+- **订阅（RSS / Atom）与 docsify 目录导航**（已完成，用户需求「添加订阅服务、github.io 按方案适配」）：选型 `feedsmith` 3.1.0（MIT，RSS 2.0 / Atom / RDF / JSON Feed，Node 与浏览器通用）——自托管的 Miniflux（AGPL）、FreshRSS 等只作调研未采用，RSSHub 未接入。共享纯模块 `reader/lib/feed-core.js`（订阅源发现：`<link rel="alternate">` → 站点根目录与页面目录下的 `/feed`、`/rss.xml`、`/atom.xml`、`/feed.xml`、`/index.xml`；feedsmith 解析归一化；条目合并保留已读标记；`loadFeed()`）同时被 `reader/lib/subscriptions.js`（存 `reader/data/subscriptions.json`）与 `app/src/core/subscriptions.js`（存 SQLite `settings` 表的 `subscriptions` 键）使用，feedsmith 打进 `dist/app.bundle.js`。每个源最多 50 条、摘要 ≤280 字纯文本、按时间倒序；路由 `GET/POST/DELETE /api/subscriptions`、`POST /api/subscriptions/refresh {id?}`、`POST /api/subscriptions/read {id, itemId?}`，桌面与 App 本地 API 同形同错误码。前端：顶栏「订阅」按钮 `#subs-btn`（`#subs-count` 未读徽标，0 时隐藏）+ `#subs-dialog`（输入框、添加、提示、状态行、按源分组的条目列表、每源刷新 / 删除、底部计数与「刷新全部」），点条目先标已读再走 `startRead`。docsify：`reader/lib/extract-core.js` 新增 `docsifySite` / `docsifyRoute` / `docsifySidebarUrls` / `parseDocsifySidebar`，读 docsify 页面时顺带取站点根 `_sidebar.md`（或自定义名），解析成 `nav: [{title, url, depth}]` 随 `/api/read` 的 `meta.doc` 与缓存返回（普通文章 `nav: []`）；前端 `#doc-nav-btn`（「目录 N」，仅 `nav` 非空时显示）→ `#nav-dialog` 抽屉，当前章节高亮，点章节走正常阅读流程。桌面 `test-extract.mjs` 77 项、`test-server.mjs` 214 项、App `test-local-api.mjs` 109 项、`test-browser.mjs` 70 项、`test-device.mjs` 64 项均含断言；真实站点复测：`beiding110.github.io/Info-System-PMP/#/docs/1.信息化发展` 的 `meta.doc.nav` 有 37 章，`sspai.com`、`solidot.org`、`github.blog`、`ruanyifeng.com/blog/`（页面 `<link>` 指向失效的 FeedBurner，靠页面目录下 `/blog/atom.xml` 找到）均可订阅。
 - **NeuTTS Mini 1 接入 Android**（已完成）：`app/native/`（JNI + 说明）、`NeuTtsPlugin.java` / `NeuTtsNative.java`、`tts.js` 的 5 个 Neu 音色、`assets/neutts/` 资产与许可、`build.mjs` 的 NOTICE 段；Actions `CT-mao/shiye-neutts-android` run 52444003834 产出 `libneutts.so` / `libneuttsjni.so` / `neutts-data/`；APK 重新构建（约 150 MB）并安装到 Pixel 8，`test-device.mjs` 58 项全绿（见 §4）。
 - **iOS 未签名 IPA（已完成，CI）**：`.github/workflows/ios-ipa.yml` 在 `macos-15-intel` + Node 24 上依次完成根 `npm ci`、`node mesm-tts/fetch-web.mjs`（592 个文件 / 71.0 MB）、`app` 的 `npm ci` + `npm run build`、`cap add ios` + `cap sync ios`、`ios-prepare.mjs`（Chrome 在 `/Applications/Google Chrome.app`）、`xcodebuild`（`CODE_SIGNING_ALLOWED=NO`）与打包，run 52448458570 成功，工件 `shiye-unsigned-ipa` 54.1 MB（`app/ios/App/shiye-unsigned.ipa`）。
 - **仓库推送**（已完成）：`D:\html解析` 根初始化为 git 仓库，推送到 public 仓库 `CT-mao/shiye`（`app/`、`reader/`、`mesm-tts/` 脚本与 `web-files.json`、`.github/`、根 `README.md` / `package.json` / `.gitignore`）；`mesm-tts/web/` 约 71 MB 不进仓库，由 `mesm-tts/fetch-web.mjs` 下载（Hugging Face 优先，回退 `hf-mirror.com`，校验大小），iOS workflow 在构建前运行根 `npm ci` + 该脚本（CI 实测 592 个文件、71.0 MB 下载成功）。`reader/data/settings.example.json` 为不含 Key 的模板；个人数据、`cache/`（含 token）、构建产物、模型二进制与 `.so` 均在 `.gitignore` 中。
@@ -190,8 +191,8 @@
 | `reader/test-server.mjs` | 桌面服务端全部路由（mock 模型，不依赖 Ollama） | `node reader/test-server.mjs` |
 | `reader/tests/browser-test.mjs` | 桌面版界面端到端（需 8081 服务 + Ollama） | `node reader/tests/browser-test.mjs` |
 | `app/test-local-api.mjs` | App 本地 API；桌面服务在线时逐字段比对响应 | `cd app && npm run test:api` |
-| `app/test-browser.mjs` | 真实 `dist/` 在 headless Chrome 里的全流程（桥接、词典、设置含学习难度、抓取 + 分批懒翻译与滚动续翻、阅读历史、音色自定义菜单、词卡固定头部与点空白关闭、生词本、收藏、分类、TTS、朗读） | `cd app && npm run build && npm run test:browser` |
-| `app/test-device.mjs` | 真机 / 模拟器上的已安装 App：原生网络栈、分批懒翻译（首批 10 行、滚动续翻、停止后点哨兵继续）、SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、WebView 内的 TTS worker、NeuTTS 原生合成（`arm64-v8a` 设备：插件状态 + Amelia / Wei 各一段 WAV；其他 ABI 跳过）、朗读、单行朗读栏、音色自定义菜单、阅读历史弹窗、无控制台错误 | `cd app && npm run test:device` |
+| `app/test-browser.mjs` | 真实 `dist/` 在 headless Chrome 里的全流程（桥接、词典、设置含学习难度、抓取 + 分批懒翻译与滚动续翻、阅读历史、订阅抽屉（发现 / 打开条目 / 刷新 / 删除）、docsify 目录抽屉、音色自定义菜单、词卡固定头部与点空白关闭、生词本、收藏、分类、TTS、朗读） | `cd app && npm run build && npm run test:browser` |
+| `app/test-device.mjs` | 真机 / 模拟器上的已安装 App：原生网络栈、分批懒翻译（首批 10 行、滚动续翻、停止后点哨兵继续）、订阅（原生网络栈抓取订阅源、点条目标记已读并打开文章、未读徽标）、SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、订阅与已读标记、译文缓存）、WebView 内的 TTS worker、NeuTTS 原生合成（`arm64-v8a` 设备：插件状态 + Amelia / Wei 各一段 WAV；其他 ABI 跳过）、朗读、单行朗读栏、音色自定义菜单、阅读历史弹窗、无控制台错误 | `cd app && npm run test:device` |
 
 保留端口：抓取管线测试 9468、桌面服务端测试 9460（主）/ 9461–9464（子进程，被占用时自动顺延）、桌面浏览器 9444/9455/9456/9445、App 浏览器 9465/9466/9446、设备测试 9467/9222。Ollama 未运行时，`test-local-api.mjs` 会跳过 4 项依赖模型的用例。
 

@@ -1864,6 +1864,185 @@ dialog:modal { overscroll-behavior: contain; }
   background: color-mix(in oklab, var(--error) 6%, transparent);
 }
 
+/* ---------- table of contents (docsify sites) ---------- */
+
+.doc-top-left {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.doc-nav-btn { color: var(--accent); }
+.doc-nav-count {
+  margin-left: 0.1rem;
+  font-size: 0.72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.dialog-sub {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.nav-dialog {
+  width: min(28rem, calc(100vw - 2rem));
+  max-height: min(80vh, 40rem);
+}
+
+.nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.35rem 0.65rem 0.8rem;
+}
+
+.nav-open {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.6rem 0.5rem calc(0.6rem + var(--nav-depth, 0) * 0.9rem);
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.nav-open:hover,
+.nav-open:focus-visible { background: color-mix(in oklab, var(--ink) 4%, transparent); }
+
+.nav-open.is-current {
+  color: var(--accent);
+  font-weight: 600;
+  background: color-mix(in oklab, var(--accent) 8%, transparent);
+}
+
+/* ---------- subscriptions (dialog) ---------- */
+
+.subs-dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: min(82vh, 44rem);
+}
+
+.subs-form {
+  flex: none;
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1.3rem 0;
+}
+
+.subs-form .input { flex: 1 1 auto; min-width: 0; }
+.subs-form .wp-btn { flex: none; min-height: 2.6rem; }
+.subs-hint { padding-top: 0.4rem; }
+
+.subs-status {
+  flex: none;
+  margin: 0;
+  padding: 0 1.3rem 0.4rem;
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.subs-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.2rem 0.9rem 0.8rem;
+}
+
+.subs-feed { padding: 0.5rem 0 0.4rem; }
+.subs-feed + .subs-feed { border-top: 1px solid var(--line); }
+
+.subs-feed-head {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.subs-feed-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.2rem 0.3rem;
+}
+
+.subs-feed-title {
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.subs-feed-meta {
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.subs-remove:hover {
+  color: var(--error);
+  background: color-mix(in oklab, var(--error) 8%, transparent);
+}
+
+.subs-feed-error,
+.subs-feed-none {
+  margin: 0.1rem 0.3rem 0.2rem;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.subs-feed-error { color: var(--error); }
+
+.subs-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.subs-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+
+.subs-open:hover,
+.subs-open:focus-visible { background: color-mix(in oklab, var(--ink) 4%, transparent); }
+
+.subs-item-title {
+  font-size: 0.88rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.subs-item.is-read .subs-item-title {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.subs-item-meta {
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 .history-clear:disabled { opacity: 0.45; cursor: not-allowed; }
 
 /* ---------- root & affix vocabulary classification ---------- */

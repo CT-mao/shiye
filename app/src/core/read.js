@@ -110,6 +110,7 @@ export async function startRead(body, { signal } = {}) {
         lang: doc.lang,
         lines: doc.lines,
         truncated: doc.truncated,
+        nav: doc.nav || [],
         model,
       },
       cached: cachedHit,
@@ -134,6 +135,7 @@ export async function startRead(body, { signal } = {}) {
           en,
           titleEn,
           truncated: doc.truncated,
+          nav: doc.nav || [],
           ts: Date.now(),
         })
       } catch (e) {

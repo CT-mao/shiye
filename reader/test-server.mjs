@@ -702,16 +702,63 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
     }
     send(404, { error: { message: 'not found' } })
   })
+  const FIX = `http://127.0.0.1:${FIX_PORT}`
+  const RSS = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/"><channel>
+    <title>本地测试订阅</title><link>${FIX}/</link><description>测试用的订阅源</description>
+    <item><title>第一篇 &amp; 标题</title><link>${FIX}/one</link><guid isPermaLink="false">tag:one</guid><pubDate>Mon, 29 Dec 2026 10:00:00 GMT</pubDate><dc:creator>张三</dc:creator><description><![CDATA[<p>摘要 <b>一</b></p>]]></description></item>
+    <item><title>第二篇</title><link>/two</link><pubDate>Sun, 28 Dec 2026 10:00:00 GMT</pubDate><description>第二篇的摘要</description></item>
+  </channel></rss>`
+  const ATOM = `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>原子订阅</title>
+    <link href="${FIX}/atom-home" rel="alternate"/><id>urn:atom</id><updated>2026-12-29T10:00:00Z</updated>
+    <entry><title>原子条目</title><link rel="alternate" href="${FIX}/atom-1"/><id>urn:atom:1</id><updated>2026-12-29T09:00:00Z</updated><summary>原子摘要</summary><author><name>李四</name></author></entry>
+  </feed>`
+  const DOCSIFY_SHELL =
+    '<!DOCTYPE html><html><head><title>本地文档站</title></head><body><div id="app"></div>' +
+    '<script>window.$docsify = { loadSidebar: true }</script><script src="./static/docsify.min.js"></script></body></html>'
+  const DOCSIFY_SIDEBAR = '- [首页](/)\n- [指南](guide)\n- [第二篇](guide2.md)\n'
+  const DOCSIFY_MD = '# 指南\n\n这一章讲的是本地文档站的第一个章节，正文足够长，可以当作一篇文章来读。\n\n- 列表项一\n- 列表项二\n'
   const fixture = createServer((req, res) => {
-    const two = (req.url || '').startsWith('/two')
+    const path = (req.url || '').split('?')[0]
+    const html = (status, body) => {
+      res.writeHead(status, { 'content-type': 'text/html; charset=utf-8' })
+      res.end(body)
+    }
+    if (path === '/feed.xml') {
+      res.writeHead(200, { 'content-type': 'application/rss+xml; charset=utf-8' })
+      return res.end(RSS)
+    }
+    if (path === '/atom.xml') {
+      res.writeHead(200, { 'content-type': 'application/atom+xml; charset=utf-8' })
+      return res.end(ATOM)
+    }
+    // a blog page that links its feed with <link rel="alternate">
+    if (path === '/blog/') {
+      return html(
+        200,
+        `<!doctype html><html><head><meta charset="utf-8"><title>博客</title><link rel="alternate" type="application/rss+xml" title="RSS" href="/feed.xml"></head><body><p>博客首页，正文在这里。</p></body></html>`,
+      )
+    }
+    if (path === '/nofeed/') return html(200, '<!doctype html><html><head><title>无订阅</title></head><body><p>这个页面没有订阅源。</p></body></html>')
+    if (path === '/docs/_sidebar.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' })
+      return res.end(DOCSIFY_SIDEBAR)
+    }
+    if (path === '/docs/guide.md' || path === '/docs/guide2.md') {
+      res.writeHead(200, { 'content-type': 'text/markdown; charset=utf-8' })
+      return res.end(DOCSIFY_MD)
+    }
+    if (path === '/docs/') return html(200, DOCSIFY_SHELL)
+    const two = path.startsWith('/two')
     const title = two ? '本地测试：第二篇' : '本地测试：OpenAI 兼容翻译'
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-    res.end(`<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${title}</title></head><body><article>
+    html(
+      200,
+      `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>${title}</title></head><body><article>
       <h1>${title}</h1>
       <p>第一段用来验证自定义接口的逐行翻译，模型会返回带编号的英文。</p>
       <p>第二段确认每一行都通过同一个 OpenAI 兼容端点完成，并且结果会被缓存。</p>
       <p>第三段只是让正文足够长，方便抽取器把它识别成一篇文章。</p>
-    </article></body></html>`)
+    </article></body></html>`,
+    )
   })
   await new Promise((r) => mock.listen(MOCK_PORT, '127.0.0.1', r))
   await new Promise((r) => fixture.listen(FIX_PORT, '127.0.0.1', r))
@@ -928,6 +975,128 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
     const hClear = await cpost('/api/history', null, 'DELETE')
     const h4 = await (await fetch(CHILD + '/api/history')).json()
     ok(hClear.status === 200 && hClear.j.count === 0 && Array.isArray(h4.items) && h4.items.length === 0, 'history: DELETE /api/history clears the list')
+
+    // ---- subscriptions (RSS / Atom feeds, discovery, refresh, read flags) ----
+    const subs0 = await (await fetch(CHILD + '/api/subscriptions')).json()
+    ok(Array.isArray(subs0.feeds) && subs0.feeds.length === 0, 'subscriptions: empty at first')
+    const sub1 = await cpost('/api/subscriptions', { url: FIX + '/blog/' })
+    const feed1 = sub1.j.feed
+    ok(
+      sub1.status === 200 && feed1?.title === '本地测试订阅' && feed1.items?.length === 2 && feed1.unread === 2 && feed1.existed === false &&
+        feed1.items[0].title === '第一篇 & 标题' && feed1.items[0].url === FIX + '/one' && feed1.items[0].summary === '摘要 一' &&
+        feed1.items[0].author === '张三' && feed1.items[0].publishedAt === '2026-12-29T10:00:00.000Z' &&
+        feed1.items[1].title === '第二篇' && feed1.items[1].url === FIX + '/two',
+      'subscriptions: a site URL finds its <link rel="alternate"> feed; items normalised and newest first',
+      JSON.stringify({ status: sub1.status, title: feed1?.title, items: feed1?.items, error: sub1.j.error }),
+    )
+    ok(feed1?.site === FIX + '/' && typeof feed1.id === 'string' && feed1.id.startsWith('f'), 'subscriptions: site link and stable feed id', feed1?.id)
+    const subDirect = await cpost('/api/subscriptions', { url: FIX + '/feed.xml' })
+    ok(
+      subDirect.status === 200 && subDirect.j.feed.id === feed1.id && subDirect.j.feed.existed === true && subDirect.j.feed.unread === 2,
+      'subscriptions: subscribing to the same feed again updates it instead of duplicating',
+    )
+    const subs1 = await (await fetch(CHILD + '/api/subscriptions')).json()
+    ok(subs1.feeds?.length === 1 && subs1.feeds[0].unread === 2, 'subscriptions: list carries the unread count', `${subs1.feeds?.length} feed(s)`)
+    const atom1 = await cpost('/api/subscriptions', { url: FIX + '/atom.xml' })
+    const atomFeed = atom1.j.feed
+    ok(
+      atom1.status === 200 && atomFeed?.title === '原子订阅' && atomFeed.items?.length === 1 && atomFeed.items[0].title === '原子条目' &&
+        atomFeed.items[0].url === FIX + '/atom-1' && atomFeed.items[0].summary === '原子摘要' && atomFeed.items[0].author === '李四' &&
+        atomFeed.site === FIX + '/atom-home' && atomFeed.unread === 1,
+      'subscriptions: Atom feed (title, alternate link, entry link/summary/author)',
+      JSON.stringify(atomFeed),
+    )
+    const mark1 = await cpost('/api/subscriptions/read', { id: feed1.id, itemId: feed1.items[0].id })
+    ok(
+      mark1.status === 200 && mark1.j.feed.unread === 1 && mark1.j.feed.items[0].read === true && mark1.j.feed.items[1].read === false,
+      'subscriptions: mark one item read',
+      JSON.stringify(mark1.j.feed?.unread),
+    )
+    const ref1 = await cpost('/api/subscriptions/refresh', { id: feed1.id })
+    const refFeed = ref1.j.feeds?.find((f) => f.id === feed1.id)
+    ok(
+      ref1.status === 200 && refFeed?.unread === 1 && refFeed.items[0].read === true && refFeed.error === '' && refFeed.fetchedAt > 0,
+      'subscriptions: refresh keeps the read flags',
+    )
+    const refAll = await cpost('/api/subscriptions/refresh', {})
+    ok(refAll.status === 200 && refAll.j.feeds?.length === 2 && refAll.j.feeds.every((f) => !f.error), 'subscriptions: refresh all')
+    const markAll = await cpost('/api/subscriptions/read', { id: feed1.id })
+    ok(markAll.status === 200 && markAll.j.feed.unread === 0 && markAll.j.feed.items.every((x) => x.read), 'subscriptions: mark the whole feed read')
+    // (the main reader server has no feed links and no feed at the usual paths; the fixture origin does)
+    const noFeed = await cpost('/api/subscriptions', { url: BASE + '/' })
+    ok(noFeed.status === 422 && /没有在这个页面找到/.test(noFeed.j.error || ''), 'subscriptions: a page without a feed -> 422', noFeed.j.error)
+    const feedByPath = await cpost('/api/subscriptions', { url: FIX + '/nofeed/' })
+    ok(
+      feedByPath.status === 200 && feedByPath.j.feed?.title === '原子订阅',
+      'subscriptions: a page without <link> falls back to the usual feed paths (/atom.xml)',
+      JSON.stringify({ status: feedByPath.status, title: feedByPath.j.feed?.title, error: feedByPath.j.error }),
+    )
+    await cpost('/api/subscriptions?id=' + encodeURIComponent(feedByPath.j.feed.id), null, 'DELETE')
+    // a page whose <link> points at a dead feed, with the real feed next to the page (/broken/feed.xml)
+    const broken = createServer((req, res) => {
+      const p = (req.url || '').split('?')[0]
+      if (p === '/broken/') {
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+        return res.end(
+          '<!doctype html><html><head><title>坏链接</title><link rel="alternate" type="application/atom+xml" href="/broken/dead.xml"></head><body><p>这个页面的订阅链接已经失效。</p></body></html>',
+        )
+      }
+      if (p === '/broken/feed.xml') {
+        res.writeHead(200, { 'content-type': 'application/atom+xml; charset=utf-8' })
+        return res.end(
+          `<?xml version="1.0" encoding="utf-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>隔壁的订阅</title><id>urn:b</id><updated>2026-12-29T10:00:00Z</updated><entry><title>隔壁条目</title><link rel="alternate" href="http://127.0.0.1:${broken.address().port}/broken/1"/><id>urn:b:1</id><updated>2026-12-29T09:00:00Z</updated></entry></feed>`,
+        )
+      }
+      res.writeHead(404, { 'content-type': 'text/plain' })
+      res.end('not found')
+    })
+    await new Promise((r) => broken.listen(0, '127.0.0.1', r))
+    try {
+      const brokenUrl = `http://127.0.0.1:${broken.address().port}/broken/`
+      const byDir = await cpost('/api/subscriptions', { url: brokenUrl })
+      ok(
+        byDir.status === 200 && byDir.j.feed?.title === '隔壁的订阅' && byDir.j.feed.url === brokenUrl + 'feed.xml' && byDir.j.feed.items[0].url === brokenUrl + '1',
+        'subscriptions: a dead <link> falls back to the usual paths next to the page (/broken/feed.xml)',
+        JSON.stringify({ status: byDir.status, url: byDir.j.feed?.url, error: byDir.j.error }),
+      )
+      await cpost('/api/subscriptions?id=' + encodeURIComponent(byDir.j.feed?.id || ''), null, 'DELETE')
+    } finally {
+      broken.close()
+    }
+    await cpost('/api/subscriptions', { url: FIX + '/atom.xml' }) // same feed id as atomFeed: restores it for the checks below
+    const emptyUrl = await cpost('/api/subscriptions', { url: '  ' })
+    ok(emptyUrl.status === 400 && /请输入/.test(emptyUrl.j.error || ''), 'subscriptions: empty url -> 400', emptyUrl.j.error)
+    const badScheme = await cpost('/api/subscriptions', { url: 'file:///etc/passwd' })
+    ok(badScheme.status === 400 && /只支持/.test(badScheme.j.error || ''), 'subscriptions: non-http scheme -> 400', badScheme.j.error)
+    const missFeed = await cpost('/api/subscriptions', { url: BASE + '/no-such-feed.xml' })
+    ok(missFeed.status === 502 && /HTTP 404/.test(missFeed.j.error || ''), 'subscriptions: feed URL that 404s -> 502 with the status', missFeed.j.error)
+    const refMiss = await cpost('/api/subscriptions/refresh', { id: 'nope' })
+    ok(refMiss.status === 404 && /没有这个订阅/.test(refMiss.j.error || ''), 'subscriptions: refresh unknown id -> 404', refMiss.j.error)
+    const delOne = await cpost('/api/subscriptions?id=' + encodeURIComponent(feed1.id), null, 'DELETE')
+    const subs2 = await (await fetch(CHILD + '/api/subscriptions')).json()
+    ok(
+      delOne.status === 200 && delOne.j.existed === true && delOne.j.count === 1 && subs2.feeds?.length === 1 && subs2.feeds[0].id === atomFeed.id,
+      'subscriptions: DELETE ?id= removes one feed',
+    )
+    const delNoId = await cpost('/api/subscriptions?id=', null, 'DELETE')
+    ok(delNoId.status === 400, 'error: subscription delete without id -> 400')
+    const postToRefresh = await cpost('/api/subscriptions/refresh', null, 'GET')
+    ok(postToRefresh.status === 405, 'error: GET /api/subscriptions/refresh not allowed')
+    const delAll = await cpost('/api/subscriptions?id=' + encodeURIComponent(atomFeed.id), null, 'DELETE')
+    ok(delAll.status === 200 && delAll.j.count === 0, 'subscriptions: removing the last feed leaves an empty list')
+
+    // ---- docsify sites: the sidebar comes back as nav on the read stream ----
+    const dx = await readStream(FIX + '/docs/#/guide', undefined, { refresh: true }, CHILD)
+    ok(
+      dx?.meta && Array.isArray(dx.meta.nav) && dx.meta.nav.length === 3 && dx.meta.nav[1].title === '指南' &&
+        dx.meta.nav[1].url === FIX + '/docs/#/guide' && dx.meta.nav[2].title === '第二篇' && dx.meta.nav[2].url === FIX + '/docs/#/guide2',
+      'docsify: /api/read meta carries the site table of contents (nav)',
+      JSON.stringify(dx?.meta?.nav),
+    )
+    const dxCached = await readStream(FIX + '/docs/#/guide', undefined, {}, CHILD)
+    ok(dxCached?.meta?.nav?.length === 3 && dxCached.done?.cached === true, 'docsify: cached reads keep the nav', JSON.stringify(dxCached?.meta?.nav))
+    // the docsify read went into the history above; the history checks below start from a clean list
+    await cpost('/api/history', null, 'DELETE')
 
     // ---- lazy translation (mock OpenAI endpoint, fixture article of 4 lines) ----
     await cpost('/api/settings', { openai: { translateModel: 'mock-translate', chatModel: 'mock-chat' } })

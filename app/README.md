@@ -1,6 +1,6 @@
 # 拾页 Shiyé · 手机 App（Android / iOS）
 
-把网页版「拾页」（`../reader`）装进手机：输入链接 → 抓取正文 → 翻成英文（**每次只翻 10 行，滚动到已翻部分末尾时自动续翻下一批**，可随时停止并从断点继续）→ 逐行中英对照 → 朗读英文 → 查词 / 例句 / 生词本 / 收藏 → 词根词缀分类学习。**仅自用**，不追求上架、签名与公证。左上角书页图标 / 「拾页 Shiyé」打开阅读历史；设置里分「模型设置」「学习难度」两个标签页。
+把网页版「拾页」（`../reader`）装进手机：输入链接 → 抓取正文 → 翻成英文（**每次只翻 10 行，滚动到已翻部分末尾时自动续翻下一批**，可随时停止并从断点继续）→ 逐行中英对照 → 朗读英文 → 查词 / 例句 / 生词本 / 收藏 → 词根词缀分类学习。**仅自用**，不追求上架、签名与公证。左上角书页图标 / 「拾页 Shiyé」打开阅读历史；设置里分「模型设置」「学习难度」两个标签页。顶栏「订阅」打开 RSS / Atom 订阅（与桌面版同一套前端和逻辑，数据存 SQLite `settings` 表的 `subscriptions` 键）；读 docsify 文档站时标题栏多一个「目录」按钮，按站点 `_sidebar.md` 列出章节。
 
 规划、架构、数据模型与里程碑见 [PLAN.md](PLAN.md)。
 
@@ -15,7 +15,7 @@ app/
 │  ├─ storage.js         MemoryStorage（测试用）
 │  ├─ storage-sqlite.js  SqliteStorage（@capacitor-community/sqlite）
 │  ├─ assets.js          打包资源定位 / 加载
-│  ├─ core/              从 reader/lib 移植的浏览器版：settings translate words text extract dict roots read config tts（extract.js 的抽取辅助直接导入 ../../../reader/lib/extract-core.js）
+│  ├─ core/              从 reader/lib 移植的浏览器版：settings translate words text extract dict roots read config tts subscriptions（extract.js 的抽取辅助直接导入 ../../../reader/lib/extract-core.js，subscriptions.js 的订阅逻辑直接导入 ../../../reader/lib/feed-core.js）
 │  └─ tts/               worker.js（静态 module worker，不打包）+ espeak.mjs（离线 eSpeak）
 ├─ vendor/               phonemizer-1.2.1.js（离线 eSpeak NG，见 vendor/README.md）
 ├─ scripts/
@@ -24,8 +24,8 @@ app/
 │  ├─ make-icons.mjs     用页面里的品牌图标（index.html 的 .brand-mark）生成 Android 启动图标 / iOS AppIcon
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
 ├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android / iOS 原生语音，见 native/README.md）
-├─ test-local-api.mjs    Node 测试：本地 API（95 项；桌面服务在线时逐字段比对）
-├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（59 项）
+├─ test-local-api.mjs    Node 测试：本地 API（109 项；桌面服务在线时逐字段比对）
+├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（70 项）
 ├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（59 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
@@ -45,11 +45,11 @@ app/
 cd app
 npm install          # 已装好可跳过
 npm run build        # 产出 dist/（约 0.3 s）
-npm run test:api     # 95 项
-npm run test:browser # 59 项（需 Ollama 在线；否则会跳过相关用例）
+npm run test:api     # 109 项
+npm run test:browser # 70 项（需 Ollama 在线；否则会跳过相关用例）
 ```
 
-抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；夹具测试在根目录 `node reader/test-extract.mjs`（69 项）。
+抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别 + docsify 目录），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；订阅的解析 / 发现 / 合并逻辑同样共用 `../reader/lib/feed-core.js`（feedsmith 打进 `dist/app.bundle.js`，不新增运行时依赖），只有存储换成 SQLite 的 `settings` 表。夹具测试在根目录 `node reader/test-extract.mjs`（77 项）。
 
 ## Android：构建 APK
 
@@ -171,8 +171,10 @@ CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild …
 - **阅读历史最多 100 条**：同一链接只留一条并移到最前；清空历史不会删译文缓存，反之亦然。
 - **SQLite 初始化失败会回退内存存储**（控制台 `[boot] SQLite 初始化失败`），界面照常但重启不保留数据。
 - **真机连 Ollama 需要手动填局域网地址**（不做局域网自动发现）。
+- **订阅不会在后台定时刷新**（打开 App 只读本地已存的条目，联网只发生在点「订阅」「刷新」「刷新全部」时）；每个源最多 50 条，只存标题、链接、摘要、作者、时间，不预存正文；与桌面版一样没有「全部已读」按钮。订阅数据在 SQLite `settings` 表的 `subscriptions` 键（一段 JSON 字符串），清除应用数据会丢。
+- **docsify 目录**只在读取 docsify 页面时取站点根目录的 `_sidebar.md`（或自定义名），取不到就不显示「目录」按钮，不影响阅读。
 - 译文缓存不设上限。
 
 ## 许可与署名
 
-打包内容与第三方许可见 `dist/NOTICE.txt`（构建时生成）、`vendor/README.md` 与 `native/README.md`：离线词典 KyleBing/english-vocabulary（BSD-3-Clause）、cigen（MIT）、webxtract（MIT）、mesm-tts 引擎、phonemizer（Apache-2.0）/ eSpeak NG（GPL-3.0-or-later）、NeuTTS Mini 1（NeuTTS Open License 1.1，仅 Android；APK 内 `assets/neutts/` 附 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/`）、Capacitor 与 @capacitor-community/sqlite（MIT）。
+打包内容与第三方许可见 `dist/NOTICE.txt`（构建时生成）、`vendor/README.md` 与 `native/README.md`：离线词典 KyleBing/english-vocabulary（BSD-3-Clause）、cigen（MIT）、webxtract（MIT）、feedsmith 3.1.0（MIT，打进了 `app.bundle.js`；依赖 entities 7.0.1 BSD-2-Clause、fast-xml-parser 5.12.2 MIT、strnum MIT）、mesm-tts 引擎、phonemizer（Apache-2.0）/ eSpeak NG（GPL-3.0-or-later）、NeuTTS Mini 1（NeuTTS Open License 1.1，仅 Android；APK 内 `assets/neutts/` 附 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/`）、Capacitor 与 @capacitor-community/sqlite（MIT）。

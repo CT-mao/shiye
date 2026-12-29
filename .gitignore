@@ -3,6 +3,7 @@
 /reader/data/vocab.json
 /reader/data/favorites.json
 /reader/data/history.json
+/reader/data/subscriptions.json
 /cache/
 gh-token.txt
 *.token

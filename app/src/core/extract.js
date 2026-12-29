@@ -18,6 +18,8 @@ import {
   pageObstacle,
   fallbackUrls,
   docsifyUrls,
+  docsifySidebarUrls,
+  parseDocsifySidebar,
   weixinContent,
   jsonLdArticleBody,
   readabilityText,
@@ -159,9 +161,32 @@ async function docsifyArticle(pageUrl, html, signal, deadline) {
     const { lines, truncated } = splitLines(markdownToText(md))
     if (!lines.length || textSize(lines.join('\n')) < MIN_TEXT_SIZE) continue
     const heading = /^#\s+(.+)$/m.exec(md.replace(/\r/g, ''))
-    return { lines, truncated, extractor: 'docsify', title: heading ? decodeEntities(heading[1].trim()) : htmlTitle(html) }
+    const nav = await docsifyNav(pageUrl, html, signal, deadline)
+    return { lines, truncated, extractor: 'docsify', title: heading ? decodeEntities(heading[1].trim()) : htmlTitle(html), nav }
   }
   return missing ? { missing: true } : null
+}
+
+// The site's sidebar (all chapters), best effort: a failure or a missing sidebar leaves the page
+// without a table of contents rather than failing the read.
+async function docsifyNav(pageUrl, html, signal, deadline) {
+  for (const u of docsifySidebarUrls(pageUrl, html)) {
+    const left = deadline - Date.now()
+    if (left < 1000) break
+    try {
+      const res = await httpBytes(u, {
+        headers: { 'user-agent': UA, accept: 'text/markdown,text/plain;q=0.9,*/*;q=0.8' },
+        timeoutMs: Math.min(left, 8000),
+        signal,
+      })
+      if (!res.ok) continue
+      const nav = parseDocsifySidebar(new TextDecoder('utf-8').decode(res.bytes), pageUrl, html)
+      if (nav.length) return nav
+    } catch (e) {
+      if (e?.name === 'AbortError' || signal?.aborted) throw e
+    }
+  }
+  return []
 }
 
 export async function fetchArticle(inputUrl, { signal, timeoutMs = 25000 } = {}) {
@@ -232,6 +257,7 @@ export async function fetchArticle(inputUrl, { signal, timeoutMs = 25000 } = {})
         lines: art.lines,
         truncated: art.truncated,
         extractor: art.extractor,
+        nav: art.nav || [],
         ms: Math.round(performance.now() - t0),
       }
     }
