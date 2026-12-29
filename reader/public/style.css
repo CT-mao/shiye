@@ -26,18 +26,21 @@
   --ok-l: #3f8a5c;
   --ok-d: #6fce93;
 
-  --bg: light-dark(var(--bg-l), var(--bg-d));
-  --surface: light-dark(var(--surface-l), var(--surface-d));
-  --ink: light-dark(var(--ink-l), var(--ink-d));
-  --muted: light-dark(var(--muted-l), var(--muted-d));
-  --line: light-dark(var(--line-l), var(--line-d));
-  --accent: light-dark(var(--accent-l), var(--accent-d));
-  --accent-ink: light-dark(var(--accent-ink-l), var(--accent-ink-d));
-  --en: light-dark(var(--en-l), var(--en-d));
-  --gold: light-dark(var(--gold-l), var(--gold-d));
-  --error: light-dark(var(--error-l), var(--error-d));
-  --ok: light-dark(var(--ok-l), var(--ok-d));
-  --shadow: 0 28px 70px -38px light-dark(rgb(74 44 18 / 0.45), rgb(0 0 0 / 0.75));
+  /* Colours: light-dark() where the browser has it (Chrome 123+, Safari 17.5+). Browsers without it (iOS 16 / 17,
+     older WebViews) get plain light values here and dark ones from [data-theme="dark"] / prefers-color-scheme below;
+     otherwise every colour variable is invalid there and the page renders with no colours or borders at all. */
+  --bg: var(--bg-l);
+  --surface: var(--surface-l);
+  --ink: var(--ink-l);
+  --muted: var(--muted-l);
+  --line: var(--line-l);
+  --accent: var(--accent-l);
+  --accent-ink: var(--accent-ink-l);
+  --en: var(--en-l);
+  --gold: var(--gold-l);
+  --error: var(--error-l);
+  --ok: var(--ok-l);
+  --shadow: 0 28px 70px -38px rgb(74 44 18 / 0.45);
 
   --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei",
     "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -48,7 +51,58 @@
 }
 
 :root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: var(--bg-d);
+  --surface: var(--surface-d);
+  --ink: var(--ink-d);
+  --muted: var(--muted-d);
+  --line: var(--line-d);
+  --accent: var(--accent-d);
+  --accent-ink: var(--accent-ink-d);
+  --en: var(--en-d);
+  --gold: var(--gold-d);
+  --error: var(--error-d);
+  --ok: var(--ok-d);
+  --shadow: 0 28px 70px -38px rgb(0 0 0 / 0.75);
+}
+
+@supports (color: light-dark(#000, #fff)) {
+  :root {
+    --bg: light-dark(var(--bg-l), var(--bg-d));
+    --surface: light-dark(var(--surface-l), var(--surface-d));
+    --ink: light-dark(var(--ink-l), var(--ink-d));
+    --muted: light-dark(var(--muted-l), var(--muted-d));
+    --line: light-dark(var(--line-l), var(--line-d));
+    --accent: light-dark(var(--accent-l), var(--accent-d));
+    --accent-ink: light-dark(var(--accent-ink-l), var(--accent-ink-d));
+    --en: light-dark(var(--en-l), var(--en-d));
+    --gold: light-dark(var(--gold-l), var(--gold-d));
+    --error: light-dark(var(--error-l), var(--error-d));
+    --ok: light-dark(var(--ok-l), var(--ok-d));
+    --shadow: 0 28px 70px -38px light-dark(rgb(74 44 18 / 0.45), rgb(0 0 0 / 0.75));
+  }
+}
+
+/* Without light-dark(): follow the system colour scheme unless a theme was chosen explicitly. */
+@supports not (color: light-dark(#000, #fff)) {
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: var(--bg-d);
+      --surface: var(--surface-d);
+      --ink: var(--ink-d);
+      --muted: var(--muted-d);
+      --line: var(--line-d);
+      --accent: var(--accent-d);
+      --accent-ink: var(--accent-ink-d);
+      --en: var(--en-d);
+      --gold: var(--gold-d);
+      --error: var(--error-d);
+      --ok: var(--ok-d);
+      --shadow: 0 28px 70px -38px rgb(0 0 0 / 0.75);
+    }
+  }
+}
 
 *,
 *::before,
@@ -114,8 +168,8 @@ a { color: inherit; }
 
 .skip-link {
   position: fixed;
-  top: 0.7rem;
-  left: 0.7rem;
+  top: calc(0.7rem + env(safe-area-inset-top, 0px));
+  left: calc(0.7rem + env(safe-area-inset-left, 0px));
   z-index: 100;
   transform: translateY(-200%);
   padding: 0.6rem 1rem;
@@ -135,6 +189,11 @@ a { color: inherit; }
   width: min(100%, 1160px);
   margin: 0 auto;
   padding: 1.1rem 1.5rem;
+  /* Full-screen mobile WebView (viewport-fit=cover): keep the bar clear of the status bar / notch / rounded corners.
+     env() is 0 on the desktop and on Android (Capacitor insets the WebView natively there), so nothing changes. */
+  padding-top: calc(1.1rem + env(safe-area-inset-top, 0px));
+  padding-left: calc(1.5rem + env(safe-area-inset-left, 0px));
+  padding-right: calc(1.5rem + env(safe-area-inset-right, 0px));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -502,6 +561,7 @@ main { flex: 1; outline: none; }
   width: min(100% - 2.5rem, 860px);
   margin: 0 auto;
   padding: 1.4rem 0 6rem;
+  padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
 }
 
 .doc-top {
@@ -599,7 +659,7 @@ main { flex: 1; outline: none; }
 
 .reader-bar {
   position: sticky;
-  top: 0.8rem;
+  top: calc(0.8rem + env(safe-area-inset-top, 0px));
   z-index: 20;
   display: flex;
   align-items: center;
@@ -762,6 +822,11 @@ progress::-moz-progress-bar {
 }
 .voice-menu.is-open { display: block; }
 .voice-menu:popover-open { animation: vm-in 0.16s var(--ease); }
+/* Browsers without the Popover API (iOS 16 / Safari < 17): the menu is a plain div there, so it has to be hidden
+   until app.js opens it with .is-open — otherwise it sits on the page from the start. */
+@supports not selector(:popover-open) {
+  .voice-menu { display: none; }
+}
 
 /* Wide screens: a two-column voice cabinet, so the ten built-in voices fit without scrolling. */
 @media (min-width: 721px) {
@@ -1072,6 +1137,9 @@ progress::-moz-progress-bar {
 .footer {
   margin-top: auto;
   padding: 2.2rem 1.5rem 2.6rem;
+  padding-bottom: calc(2.6rem + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(1.5rem + env(safe-area-inset-left, 0px));
+  padding-right: calc(1.5rem + env(safe-area-inset-right, 0px));
   text-align: center;
   font-size: 0.76rem;
   line-height: 1.7;
@@ -1093,7 +1161,7 @@ progress::-moz-progress-bar {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 1.6rem;
+  bottom: calc(1.6rem + env(safe-area-inset-bottom, 0px));
   z-index: 60;
   transform: translateX(-50%);
   max-width: min(90vw, 34rem);
@@ -2896,7 +2964,7 @@ dialog:modal { overscroll-behavior: contain; }
   .reader-bar {
     flex-wrap: nowrap;
     gap: 0.45rem;
-    top: 0.5rem;
+    top: calc(0.5rem + env(safe-area-inset-top, 0px));
     margin: 1.3rem -0.25rem 1.3rem;
     padding: 0.4rem 0.45rem;
     border-radius: 16px;
@@ -2927,7 +2995,7 @@ dialog:modal { overscroll-behavior: contain; }
   .vm-name { line-height: 1.2; }
   .vm-meta { line-height: 1.35; }
   .doc-meta li + li::before { display: none; }
-  .line { grid-template-columns: 1.9rem minmax(0, 1fr) 2.6rem; gap: 0 0.7rem; padding-left: 0.7rem; scroll-margin-top: 4.5rem; }
+  .line { grid-template-columns: 1.9rem minmax(0, 1fr) 2.6rem; gap: 0 0.7rem; padding-left: 0.7rem; scroll-margin-top: calc(4.5rem + env(safe-area-inset-top, 0px)); }
   .line-play {
     opacity: 1;
     width: 2.6rem;
@@ -2962,6 +3030,8 @@ dialog:modal { overscroll-behavior: contain; }
     max-width: 100%;
     max-height: 86vh;
     margin: auto 0 0;
+    /* bottom sheet: its foot stays above the home indicator */
+    padding-bottom: env(safe-area-inset-bottom, 0px);
     border-radius: 20px 20px 0 0;
     border-bottom: 0;
   }

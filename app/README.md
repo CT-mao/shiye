@@ -148,7 +148,13 @@ zip -qry shiye-unsigned.ipa Payload
 
 **NeuTTS Mini 1（iOS）**：与 Android 相同的 5 个 Neu 音色。`NeuTTS.xcframework`（仅 `ios-arm64` 切片，iOS 16+，CPU，文本前端数据与许可打在框架包里）由私有仓库 `CT-mao/shiye-neutts-android` 的 `build-apple-xcframework` workflow（macOS runner，`runtime/scripts/build_apple.sh --slices ios`，`NEUTTS_TELEMETRY_DEFAULT=-1`）构建并发布到该仓库的 release `ios-assets`；2 个 GGUF 模型与 5 个 `.mtv` 音色在同一个 release 的 `neutts-ios-assets.zip` 里。`App/App/NeuTtsPlugin.swift` 用 `#if canImport(NeuTTS)` 包住：没有框架时整个文件不编译，App 只有 10 个内置音色。`ios-prepare.mjs` 检测到 `ios/App/NeuTTS/NeuTTS.framework` 时给 App target 加 `-framework NeuTTS` 与 `FRAMEWORK_SEARCH_PATHS $(SRCROOT)/NeuTTS`；打包时把框架拷进 `App.app/Frameworks/`、模型拷进 `App.app/neutts/`（插件原地读取，不复制），再统一 ad-hoc 签名。
 
-**iOS 16 / 17 兼容**：Xcode 16（iOS 18 SDK）构建的 SwiftUI App 会硬链接 `SwiftUICore.framework`，而它只在 iOS 18+ 存在，所以在 iOS 16 / 17 上启动即闪退（dyld `Library not loaded: /System/Library/Frameworks/SwiftUICore.framework/SwiftUICore`，Apple 的已知 bug，见 ionic-team/capacitor#7667）。App target 的 `OTHER_LDFLAGS` 已加 `-weak_framework SwiftUICore`（`project.pbxproj` 里 Debug / Release 都有；`ios-prepare.mjs` 在工程重新生成时也会补上），旧系统上 dyld 改从 `SwiftUI.framework` 解析同名符号。另外打包前用 `codesign --force --sign -` 给 `.app` 与 `SQLCipher.framework` 做 ad-hoc 签名，让二进制带 `LC_CODE_SIGNATURE`，巨魔（TrollStore）安装后可直接运行。
+**iOS 16 / 17 兼容**：Xcode 16（iOS 18 SDK）构建的 SwiftUI App 会硬链接 `SwiftUICore.framework`，而它只在 iOS 18+ 存在，所以在 iOS 16 / 17 上启动即闪退（dyld `Library not loaded: /System/Library/Frameworks/SwiftUICore.framework/SwiftUICore`，Apple 的已知 bug，见 ionic-team/capacitor#7667）。App target 的 `OTHER_LDFLAGS` 已加 `-weak_framework SwiftUICore`（`project.pbxproj` 里 Debug / Release 都有；`ios-prepare.mjs` 在工程重新生成时也会补上），旧系统上 dyld 改从 `SwiftUI.framework` 解析同名符号。另外打包前用 `codesign --force --sign -` 给 `.app`、`SQLCipher.framework` 与 `NeuTTS.framework` 做 ad-hoc 签名，让二进制带 `LC_CODE_SIGNATURE`，巨魔（TrollStore）安装后可直接运行。
+
+**iOS 16.6 WebView 兼容**（真机 iOS 16.6.1 反馈后修复）：
+
+- **颜色**：主题用 `light-dark()` 取色（Safari 17.5+ 才有），iOS 16 上这些变量全部无效，页面看起来像没有任何样式。`style.css` 现在先给纯色回退值，再在 `@supports (color: light-dark(#000, #fff))` 里用 `light-dark()`；没有 `light-dark()` 的浏览器由 `@supports not` + `prefers-color-scheme: dark` 与 `[data-theme="dark"]` 切到暗色。
+- **Popover API**（iOS 17+）：音色菜单 `#voice-menu` 在没有它的浏览器里只是一个普通 `div`，之前会一直显示在页面上。现在 `@supports not selector(:popover-open)` 下默认 `display: none`，由 `app.js` 已有的 `.is-open` 回退打开；`app.js` 里 `matches(':popover-open')` 都有 `try/catch`。
+- **安全区**：iOS App 的 WKWebView 是全屏的（内容顶到状态栏下面），之前顶栏的「设置」按钮与状态栏重叠、点不到。`index.html` 的 viewport 加 `viewport-fit=cover`，`style.css` 用 `env(safe-area-inset-*)` 给顶栏、吸顶阅读栏、底部弹层（设置 / 生词本等）、页脚与 toast 留出状态栏 / 刘海 / Home 指示条的位置。桌面与 Android 上 `env()` 为 0（Android 由 Capacitor 原生处理 insets），布局不变。
 
 > Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
 
