@@ -3583,6 +3583,17 @@ async function onClassifyClick(e) {
 
 /* ---------- playback ---------- */
 
+// A line can be read aloud only when its English has Latin letters. Lines with nothing to say in English
+// (symbols or numbers only, or a name the translator left in Chinese) are skipped while reading in order:
+// no message, no pause, straight on to the next line. (The speech engines answer such text with silence or
+// an error, and stopping there would make the reader hear a pause or a toast for every dash and number.)
+const hasEnglish = (text) => /[A-Za-z\u00C0-\u024F]/.test(text || '')
+
+function canAutoTranslate() {
+  const t = state.translate
+  return state.doc.lang === 'zh' && t.next >= 0 && !t.paused && !t.failed && !t.stalled
+}
+
 async function playFrom(start) {
   if (!state.doc) return
   stopExampleAudio()
@@ -3591,22 +3602,18 @@ async function playFrom(start) {
   updatePlayUI()
   announce('开始朗读')
   let played = false
-  let stoppedAt = -1
 
   for (let i = start; i < state.doc.lines.length; i++) {
     if (token !== state.playToken) return
     let text = state.en[i]
-    if (!text && state.doc.lang === 'zh' && state.translate.next >= 0 && !state.translate.paused && !state.translate.failed) {
+    if (!text && canAutoTranslate()) {
       // Reading reached the end of what is translated: fetch the next batch and wait for this line.
       setStatus(`正在翻译第 ${i + 1} 行起的内容…`)
       await waitForLine(i, token)
       if (token !== state.playToken) return
       text = state.en[i]
     }
-    if (!text) {
-      stoppedAt = i
-      break
-    }
+    if (!hasEnglish(text)) continue
 
     played = true
     setActive(i)
@@ -3640,10 +3647,7 @@ async function playFrom(start) {
   state.playing = false
   setActive(-1)
   updatePlayUI()
-  if (played && stoppedAt >= 0) {
-    setStatus(`朗读暂停：第 ${stoppedAt + 1} 行起还没翻译`)
-    announce('朗读暂停，后面的内容还没翻译')
-  } else if (played) {
+  if (played) {
     setStatus(`已读完 ${state.doc.lines.length} 行`)
     announce('朗读完成')
   } else {
@@ -3719,7 +3723,7 @@ function updatePlayUI() {
 function prefetch(i) {
   if (!state.doc || i >= state.doc.lines.length) return
   const text = state.en[i]
-  if (text) getAudioUrl(text).catch(() => {})
+  if (hasEnglish(text)) getAudioUrl(text).catch(() => {})
 }
 
 function getAudioUrl(text) {

@@ -707,7 +707,20 @@ if (ARM64) {
 }
 
 // real playback from the first line (user gesture), highlight, stop
-await evaluate(`window.scrollTo(0, 0)`)
+// (record the active lines in order and any toast that pops up while reading; a toast left over from an earlier step
+// is not counted)
+await evaluate(`(() => {
+  window.__playSeen = []
+  window.__playToasts = []
+  const lines = document.getElementById('lines')
+  new MutationObserver(() => {
+    const i = [...lines.querySelectorAll('.line')].findIndex((li) => li.classList.contains('is-active'))
+    if (i >= 0 && window.__playSeen[window.__playSeen.length - 1] !== i) window.__playSeen.push(i)
+  }).observe(lines, { subtree: true, attributes: true, attributeFilter: ['class'] })
+  const t = document.getElementById('toast')
+  new MutationObserver(() => { if (!t.hidden) window.__playToasts.push(t.textContent) }).observe(t, { attributes: true, attributeFilter: ['hidden'] })
+  window.scrollTo(0, 0)
+})()`)
 await sleep(400)
 await clickSelector('#play-btn')
 s = await waitStatus((t) => t.startsWith('正在朗读'), 40000)
@@ -715,9 +728,19 @@ ok(s.startsWith('正在朗读'), 'playback started on the device', s)
 await sleep(1800)
 const playing = await evaluate(`(() => ({ active: [...document.querySelectorAll('#lines .line')].findIndex((li) => li.classList.contains('is-active')), label: document.querySelector('#play-btn .play-label').innerText }))()`)
 ok(playing.active >= 0 && playing.label === '停止阅读', 'active line highlighted while reading', `line ${playing.active}`)
-// line 2 is the author name "拾页" (left in Chinese): the engine answers with a short silence and playback goes on
+// line 2 (index 1) is the author name "拾页", left in Chinese, so it has no English text: it is skipped without a
+// toast or a pause and playback goes straight on to the next English line
 const advanced = await waitFor(`(() => { const i = [...document.querySelectorAll('#lines .line')].findIndex((li) => li.classList.contains('is-active')); return i >= 2 ? i : null })()`, 30000)
-ok(advanced >= 2, 'playback moves past the untranslated author line to line 3', `line ${advanced}`)
+ok(advanced >= 2, 'playback reaches the line after the Chinese author line', `line ${advanced}`)
+const skipState = await evaluate(`({ seen: window.__playSeen, authorEn: document.querySelectorAll('#lines .line-en')[1]?.innerText || '', toasts: window.__playToasts, status: document.getElementById('reader-status').innerText, label: document.querySelector('#play-btn .play-label').innerText })`)
+ok(
+  skipState.toasts.length === 0 &&
+    skipState.label === '停止阅读' &&
+    !/暂停/.test(skipState.status) &&
+    (/[A-Za-z]/.test(skipState.authorEn) || !skipState.seen.includes(1)),
+  'a line without English text is skipped silently: no toast, no pause',
+  JSON.stringify(skipState),
+)
 await shot('07-playing')
 await clickSelector('#play-btn')
 await sleep(500)

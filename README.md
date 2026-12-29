@@ -9,7 +9,7 @@
 | [`reader/`](reader/README.md) | 桌面版：Node 服务（`server.mjs`）+ 浏览器页面。输入链接 → 抓正文（webxtract）→ 逐行翻成英文（Ollama `maternion/hy-mt2:1.8b` 或任意 OpenAI 兼容接口）→ 边翻边显示 → 朗读 → 查词 / 生词本 / 例句 / 收藏 / 词根词缀分类。 |
 | [`app/`](app/README.md) | 手机 App（Capacitor 9）：Android / iOS。复用同一套页面，`/api/*` 由进程内 `local-api.js` 处理，数据存 SQLite；**分批懒翻译**（每次 10 行，滚到底部自动续翻，可停止并从断点继续）；Android 与 iOS 都带 **NeuTTS Mini 1** 原生神经语音（`app/native/`，Amelia / Oscar / Wei / Mei / Hao 五个音色）。仅自用，不追求上架。 |
 | [`mesm-tts/`](mesm-tts/README-DEPLOY.md) | 本地 TTS 引擎与音色包（[mesmertech/mesm-tts](https://huggingface.co/mesmertech/mesm-tts) 的 `web/` 整包，约 71 MB，**不进仓库**，用 `node mesm-tts/fetch-web.mjs` 下载）。 |
-| `.github/workflows/` | `ios-ipa.yml`：在 macOS runner（`macos-15-intel`）上下载 TTS 引擎、构建并产出未签名 IPA（Artifact `shiye-unsigned-ipa`，约 54 MB，自行用 Sideloadly / AltStore 重签）。 |
+| `.github/workflows/` | `ios-ipa.yml`：在 macOS runner（`macos-15-intel`）上下载 TTS 引擎、构建并产出未签名 IPA（Artifact `shiye-unsigned-ipa`，含 NeuTTS 语音约 127 MB，支持 iOS 16+，自行用 Sideloadly / AltStore 重签或巨魔 TrollStore 安装）。 |
 
 ## 快速开始（桌面版）
 
@@ -46,10 +46,10 @@ npm run test:browser     # 59 项：headless Chrome 跑真实 dist/
 | 命令 | 范围 | 项数 |
 | --- | --- | --- |
 | `node reader/test-server.mjs` | 桌面服务：抓取、翻译流、懒翻译、词典、词根、TTS、设置 | 191 |
-| `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 166 |
+| `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 170 |
 | `npm --prefix app run test:api` | App 进程内本地 API（Node） | 95 |
 | `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程 | 59 |
-| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 58 项） | 58 |
+| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 59 项） | 59 |
 
 各套件会自己起所需端口（9460–9467 等）；设备测试会重启 App，测试期间不要操作手机。
 

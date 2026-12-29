@@ -2971,7 +2971,12 @@ dialog:modal { overscroll-behavior: contain; }
 }
 
 @media (max-width: 720px) {
-  .topbar { padding: 0.9rem 1.1rem; }
+  .topbar {
+    padding: 0.9rem 1.1rem;
+    padding-top: calc(0.9rem + var(--safe-top));
+    padding-left: calc(1.1rem + var(--safe-left));
+    padding-right: calc(1.1rem + var(--safe-right));
+  }
   .engine-pill { display: none; }
   .hero { padding-top: 2.2rem; }
   .doc-top { flex-direction: column; align-items: flex-start; gap: 0.3rem; }

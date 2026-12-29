@@ -96,12 +96,23 @@ const SHORT_PARAS = [
   '第十二句是最后一句。',
 ]
 
+// Lines with nothing English to read aloud: the ellipsis line is "trivial" (no letters), so it keeps its
+// Chinese text as its English line and must be skipped while reading in order — no toast, no pause.
+const GAP_PARAS = ['第一句很短。', '第二句也很短。', '……', '第三句说的是翻译。', '第四句说的是朗读。']
+
 const fixture = createServer((req, res) => {
   const path = req.url || '/'
   const short = path.startsWith('/short')
   const lazy = path.startsWith('/lazy')
-  const title = short ? '本地测试文章：朗读时自动续翻' : lazy ? '本地测试文章：滚动时继续翻译' : '本地测试文章：翻译过程中可以停止'
-  const body = (short ? SHORT_PARAS : FIXTURE_PARAS).map((p) => `<p>${p}</p>`).join('\n      ')
+  const gap = path.startsWith('/gap')
+  const title = short
+    ? '本地测试文章：朗读时自动续翻'
+    : lazy
+      ? '本地测试文章：滚动时继续翻译'
+      : gap
+        ? '本地测试文章：跳过没有英文的行'
+        : '本地测试文章：翻译过程中可以停止'
+  const body = (short ? SHORT_PARAS : gap ? GAP_PARAS : FIXTURE_PARAS).map((p) => `<p>${p}</p>`).join('\n      ')
   res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
   res.end(`<!doctype html>
 <html lang="zh-CN">
@@ -605,6 +616,41 @@ try {
   await sleep(400)
   s = await status()
   ok(s.includes('已停止朗读'), 'playback stopped', s)
+  await clickVisible('#back-btn')
+  await sleep(400)
+
+  // 3b) lines with no English text (symbols only, numbers, a name left in Chinese) are skipped while reading in
+  // order: no toast, no pause, straight on to the next line that has English
+  await submitUrl(fixtureUrl('gap'))
+  s = await waitStatus((t) => /翻译完成/.test(t), 90000)
+  ok(/7 行 · 翻译完成/.test(s), 'gap article: 7 lines translated (the ellipsis line keeps its Chinese text)', s)
+  await evaluate(`(() => {
+    window.__seen = []
+    window.__toasts = []
+    const lines = document.getElementById('lines')
+    new MutationObserver(() => {
+      const i = [...lines.querySelectorAll('.line')].findIndex((li) => li.classList.contains('is-active'))
+      if (i >= 0 && window.__seen[window.__seen.length - 1] !== i) window.__seen.push(i)
+    }).observe(lines, { subtree: true, attributes: true, attributeFilter: ['class'] })
+    const t = document.getElementById('toast')
+    new MutationObserver(() => { if (!t.hidden) window.__toasts.push(t.textContent) }).observe(t, { attributes: true, attributeFilter: ['hidden'] })
+  })()`)
+  await clickSelector('#play-btn')
+  s = await waitStatus((t) => t.startsWith('正在朗读'), 20000)
+  ok(s.startsWith('正在朗读'), 'gap: playback started', s)
+  const gapEnd = await waitStatus((t) => t.startsWith('已读完'), 90000)
+  const gapSeen = await evaluate(`window.__seen`)
+  const gapToasts = await evaluate(`window.__toasts`)
+  ok(
+    Array.isArray(gapSeen) && gapSeen.includes(5) && !gapSeen.includes(4),
+    'gap: the line without English (4) is skipped and the next English line (5) is read',
+    JSON.stringify(gapSeen),
+  )
+  ok(
+    Array.isArray(gapToasts) && gapToasts.length === 0 && gapEnd.startsWith('已读完') && !gapEnd.includes('暂停'),
+    'gap: no toast and no pause for the skipped line',
+    JSON.stringify({ toasts: gapToasts, status: gapEnd }),
+  )
   await clickVisible('#back-btn')
   await sleep(400)
 
