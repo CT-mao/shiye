@@ -1,0 +1,13 @@
+{
+  "provider": "ollama",
+  "ollamaUrl": "http://127.0.0.1:11434",
+  "level": "off",
+  "openai": {
+    "baseUrl": "https://api.openai.com/v1",
+    "apiKey": "",
+    "translateModel": "gpt-4o-mini",
+    "chatModel": "",
+    "thinkingOff": "auto",
+    "stream": false
+  }
+}

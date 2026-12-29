@@ -1,0 +1,3551 @@
+// 拾页 Shiyé — reader front end (vanilla ES module).
+const $ = (id) => document.getElementById(id)
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
+
+const el = {
+  hero: $('view-hero'),
+  doc: $('view-doc'),
+  form: $('url-form'),
+  input: $('url'),
+  submit: $('submit-btn'),
+  error: $('url-error'),
+  model: $('model'),
+  modelNote: $('model-note'),
+  enginePill: $('engine-pill'),
+  engineText: $('engine-text'),
+  themeToggle: $('theme-toggle'),
+  back: $('back-btn'),
+  docTitle: $('doc-title'),
+  docTitleEn: $('doc-title-en'),
+  docSource: $('doc-source'),
+  docMeta: $('doc-meta'),
+  play: $('play-btn'),
+  playLabel: document.querySelector('#play-btn .play-label'),
+  status: $('reader-status'),
+  progress: $('translate-progress'),
+  stopRead: $('stop-read'),
+  voice: $('voice'),
+  classifyBtn: $('classify-btn'),
+  classifyBadge: $('classify-badge'),
+  lines: $('lines'),
+  docEnd: $('doc-end'),
+  toast: $('toast'),
+  live: $('live'),
+  settingsBtn: $('settings-btn'),
+  vocabBtn: $('vocab-btn'),
+  vocabCount: $('vocab-count'),
+  brandBtn: $('brand-btn'),
+  historyDialog: $('history-dialog'),
+  historyClose: $('history-close'),
+  historyList: $('history-list'),
+  historyEmpty: $('history-empty'),
+  historyCount: $('history-count'),
+  historyClear: $('history-clear'),
+  settingsDialog: $('settings-dialog'),
+  settingsClose: $('settings-close'),
+  settingsForm: $('settings-form'),
+  settingsStatus: $('settings-status'),
+  settingsOllamaFields: $('settings-ollama-fields'),
+  settingsOllamaUrl: $('settings-ollama-url'),
+  settingsOpenaiFields: $('settings-openai-fields'),
+  providerOllama: $('provider-ollama'),
+  providerOpenai: $('provider-openai'),
+  settingsBaseUrl: $('settings-base-url'),
+  settingsApiKey: $('settings-api-key'),
+  settingsKeyToggle: $('settings-key-toggle'),
+  settingsClearKey: $('settings-clear-key'),
+  settingsTranslateModel: $('settings-translate-model'),
+  settingsChatModel: $('settings-chat-model'),
+  settingsThinkingOff: $('settings-thinking-off'),
+  settingsStream: $('settings-stream'),
+  settingsModels: $('settings-models'),
+  settingsReset: $('settings-reset'),
+  settingsTest: $('settings-test'),
+  settingsSave: $('settings-save'),
+  settingsTabModel: $('settings-tab-model'),
+  settingsTabLevel: $('settings-tab-level'),
+  settingsPanelModel: $('settings-panel-model'),
+  settingsPanelLevel: $('settings-panel-level'),
+  wordPop: $('word-pop'),
+  wpWord: $('wp-word'),
+  wpPhonetic: $('wp-phonetic'),
+  wpSpeak: $('wp-speak'),
+  wpClose: $('wp-close'),
+  wpMeaning: $('wp-meaning'),
+  wpSource: $('wp-source'),
+  wpRoots: $('wp-roots'),
+  wpRootList: $('wp-root-list'),
+  wpContext: $('wp-context'),
+  wpPhrases: $('wp-phrases'),
+  wpPhraseList: $('wp-phrase-list'),
+  wpExamples: $('wp-examples'),
+  wpExamplesHint: $('wp-examples-hint'),
+  wpExampleList: $('wp-example-list'),
+  wpNote: $('wp-note'),
+  wpAdd: $('wp-add'),
+  wpExamplesBtn: $('wp-examples-btn'),
+  vocabDialog: $('vocab-dialog'),
+  vocabClose: $('vocab-close'),
+  vocabTotal: $('vocab-total'),
+  vocabList: $('vocab-list'),
+  vocabEmpty: $('vocab-empty'),
+  tabWords: $('tab-words'),
+  tabFavorites: $('tab-favorites'),
+  vocabPanelWords: $('vocab-panel-words'),
+  vocabPanelFavorites: $('vocab-panel-favorites'),
+  favoritesTotal: $('favorites-total'),
+  favoritesList: $('favorites-list'),
+  favoritesEmpty: $('favorites-empty'),
+  classifyDialog: $('classify-dialog'),
+  classifyClose: $('classify-close'),
+  clTabArticle: $('cl-tab-article'),
+  clTabLibrary: $('cl-tab-library'),
+  clTabFlash: $('cl-tab-flash'),
+  clTabQuiz: $('cl-tab-quiz'),
+  clPanelArticle: $('cl-panel-article'),
+  clPanelLibrary: $('cl-panel-library'),
+  clPanelFlash: $('cl-panel-flash'),
+  clPanelQuiz: $('cl-panel-quiz'),
+  clArticleBody: $('cl-article-body'),
+  clArticleTotal: $('cl-article-total'),
+  clLibraryTotal: $('cl-library-total'),
+  clLibFilters: $('cl-lib-filters'),
+  clLibCount: $('cl-lib-count'),
+  clLibBody: $('cl-lib-body'),
+  clSearch: $('cl-search'),
+  clFlashBody: $('cl-flash-body'),
+  clQuizBody: $('cl-quiz-body'),
+}
+
+const PLAY_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.8v12.4L18.8 12 8.5 5.8Z" fill="currentColor"/></svg>'
+
+const ROLE_LABEL = { prefix: '前缀', root: '词根', suffix: '后缀' }
+const CLASSIFY_TABS = ['article', 'library', 'flash', 'quiz']
+const CL_MASTERED_KEY = 'shiye-classify-mastered'
+const CL_QUIZ_KEY = 'shiye-classify-quiz'
+
+const state = {
+  cfg: null,
+  settings: null,
+  settingsKeySet: false,
+  settingsClearKey: false,
+  settingsSaving: false,
+  settingsTesting: false,
+  model: '',
+  voice: 'heart',
+  doc: null,
+  en: [],
+  titleEn: '',
+  cached: false,
+  batch: 10,
+  reading: false,
+  lineEls: [],
+  enEls: [],
+  playBtns: [],
+  lineMore: null,
+  lineMoreBtn: null,
+  // lazy translation: which batch is in flight, where the next one starts, and playback waiting for it
+  translate: { inFlight: false, paused: false, failed: false, next: -1, from: 0, range: null, batches: 0, waiters: [] },
+  playing: false,
+  playIndex: -1,
+  playToken: 0,
+  audioUrls: new Map(),
+  readAbort: null,
+  vocab: [],
+  favorites: [],
+  history: [],
+  historyConfirm: false,
+  playingEx: '',
+  word: null,
+  wordToken: 0,
+  classify: {
+    tab: 'article',
+    data: null,
+    loading: false,
+    error: '',
+    token: 0,
+    roleFilter: 'all',
+    openGroups: new Set(),
+    library: null,
+    libLoading: false,
+    libError: '',
+    libPromise: null,
+    libToken: 0,
+    libQuery: '',
+    libRole: 'all',
+    mastered: new Set(),
+    flash: { order: [], idx: 0, revealed: false, built: false },
+    quiz: { current: null, selected: -1, answered: false, stats: { answered: 0, correct: 0 }, lastKey: '' },
+  },
+}
+
+const wordAudio = new Audio()
+wordAudio.preload = 'auto'
+wordAudio.addEventListener('ended', () => {
+  state.playingEx = ''
+  syncExPlayButtons()
+})
+wordAudio.addEventListener('error', () => {
+  state.playingEx = ''
+  syncExPlayButtons()
+})
+
+const audio = new Audio()
+audio.preload = 'auto'
+let endWaiter = null
+audio.addEventListener('ended', () => {
+  const r = endWaiter
+  endWaiter = null
+  r?.()
+})
+audio.addEventListener('error', () => {
+  const r = endWaiter
+  endWaiter = null
+  r?.()
+})
+
+/* ---------- boot ---------- */
+
+setupTheme()
+bindEvents()
+bindSettings()
+bindClassify()
+bindHistory()
+loadConfig()
+loadVocab()
+loadFavorites()
+
+const preset = new URLSearchParams(location.search).get('url')
+if (preset) {
+  el.input.value = preset
+  startRead(preset)
+}
+
+/* ---------- config ---------- */
+
+async function loadConfig() {
+  try {
+    const res = await fetch('/api/config', { headers: { accept: 'application/json' } })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const cfg = await res.json()
+    state.cfg = cfg
+    state.settings = cfg.settings || state.settings
+    state.model = cfg.defaultModel
+    const openai = cfg.provider === 'openai'
+    const baseUrl = cfg.settings?.openai?.baseUrl || ''
+
+    el.model.replaceChildren()
+    for (const m of cfg.models) el.model.add(new Option(m.label, m.id))
+    el.model.value = cfg.defaultModel
+    el.model.title = openai ? baseUrl : ''
+
+    if (openai) {
+      el.modelNote.textContent = `OpenAI 兼容 · ${hostOf(baseUrl)}`
+      el.enginePill.classList.remove('is-off')
+      el.enginePill.title = `${baseUrl} · 翻译 ${cfg.defaultModel}${cfg.chatModel && cfg.chatModel !== cfg.defaultModel ? ' · 例句 ' + cfg.chatModel : ''}`
+      el.engineText.textContent = `OpenAI 兼容 · ${cfg.defaultModel}`
+    } else {
+      const oUrl = cfg.settings?.ollamaUrl || ''
+      const remote = oUrl && !/^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(oUrl)
+      el.modelNote.textContent = cfg.ollama ? (remote ? `Ollama · ${hostOf(oUrl)}` : '本地 Ollama · 1.8B 更快，7.5B 更准') : '未检测到 Ollama，请先运行 ollama serve'
+      el.enginePill.classList.toggle('is-off', !cfg.ollama)
+      el.enginePill.title = cfg.defaultModel
+      el.engineText.textContent = cfg.ollama ? `${labelOf(cfg.defaultModel)} 就绪` : 'Ollama 未连接'
+    }
+    el.enginePill.hidden = false
+
+    if (!el.voice.options.length) {
+      for (const v of cfg.voices) {
+        const o = new Option(`${v.name} · ${v.gender === 'female' ? '女声' : '男声'} ${v.accent.toUpperCase()}`, v.id)
+        o.title = [v.about, v.tag].filter(Boolean).join(' · ')
+        el.voice.add(o)
+      }
+      state.voice = cfg.tts?.defaultVoice || 'heart'
+      el.voice.value = state.voice
+    }
+
+    if (matchMedia('(max-width: 620px)').matches) el.input.placeholder = '粘贴文章链接…'
+  } catch {
+    el.modelNote.textContent = '无法连接本地服务'
+    el.enginePill.hidden = false
+    el.enginePill.classList.add('is-off')
+    el.engineText.textContent = '服务未连接'
+  }
+}
+
+function labelOf(id) {
+  return state.cfg?.models.find((m) => m.id === id)?.label || id
+}
+
+function hostOf(url) {
+  try {
+    return new URL(url).host
+  } catch {
+    return url || '自定义接口'
+  }
+}
+
+/* ---------- model settings ---------- */
+
+// Vocabulary learning levels (same ids as reader/lib/vocab-level.js).
+const LEVEL_IDS = ['off', 'junior', 'senior', 'cet4', 'cet6', 'kaoyan', 'toefl', 'sat']
+const LEVEL_NAMES = { off: '不限', junior: '初中', senior: '高中', cet4: '四级', cet6: '六级', kaoyan: '考研', toefl: '托福', sat: 'SAT' }
+
+function bindSettings() {
+  el.settingsBtn.addEventListener('click', openSettings)
+  el.settingsClose.addEventListener('click', () => el.settingsDialog.close())
+  el.settingsDialog.addEventListener('close', onSettingsClosed)
+  el.settingsForm.addEventListener('submit', saveSettingsForm)
+  el.settingsForm.addEventListener('change', (e) => {
+    if (e.target.name !== 'provider') return
+    applyProviderVisibility(e.target.value)
+    resetSettingsStatus()
+  })
+  el.settingsForm.addEventListener('input', (e) => {
+    if (e.target.name === 'provider') return
+    resetSettingsStatus()
+  })
+  el.settingsApiKey.addEventListener('input', () => {
+    if (el.settingsApiKey.value) state.settingsClearKey = false
+    applyKeyState()
+  })
+  el.settingsKeyToggle.addEventListener('click', toggleApiKeyVisibility)
+  el.settingsClearKey.addEventListener('click', toggleClearKey)
+  el.settingsReset.addEventListener('click', resetSettingsForm)
+  el.settingsTest.addEventListener('click', testSettingsConnection)
+  el.settingsTabModel.addEventListener('click', () => selectSettingsTab('model'))
+  el.settingsTabLevel.addEventListener('click', () => selectSettingsTab('level'))
+  el.settingsDialog.querySelector('.settings-tabs').addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+    e.preventDefault()
+    const next = el.settingsTabLevel.getAttribute('aria-selected') === 'true' ? 'model' : 'level'
+    selectSettingsTab(next)
+    ;(next === 'model' ? el.settingsTabModel : el.settingsTabLevel).focus()
+  })
+  bindLightDismiss(el.settingsDialog)
+}
+
+// Two tabs inside the settings dialog: "model" (provider, Ollama address, OpenAI-compatible fields)
+// and "level" (vocabulary learning level used while translating).
+function selectSettingsTab(tab) {
+  const level = tab === 'level'
+  el.settingsTabModel.setAttribute('aria-selected', String(!level))
+  el.settingsTabModel.tabIndex = level ? -1 : 0
+  el.settingsTabLevel.setAttribute('aria-selected', String(level))
+  el.settingsTabLevel.tabIndex = level ? 0 : -1
+  el.settingsPanelModel.hidden = level
+  el.settingsPanelLevel.hidden = !level
+  el.settingsTest.hidden = level
+}
+
+async function openSettings() {
+  closeWordCard()
+  let s = null
+  try {
+    const res = await fetch('/api/settings', { headers: { accept: 'application/json' } })
+    if (res.ok) s = await res.json()
+  } catch {}
+  const fallback = s || state.cfg?.settings
+  const loaded = Boolean(fallback)
+  fillSettingsForm(
+    fallback || {
+      provider: 'ollama',
+      ollamaUrl: '',
+      level: 'off',
+      openai: { baseUrl: '', translateModel: '', chatModel: '', thinkingOff: 'auto', stream: false, apiKeySet: false, apiKeyHint: '' },
+    },
+  )
+  selectSettingsTab('model')
+  if (!el.settingsDialog.open) el.settingsDialog.showModal()
+  if (!loaded) setSettingsStatus('无法读取已保存的设置，显示的是默认值', 'error')
+}
+
+function fillSettingsForm(s) {
+  state.settings = s
+  const provider = s?.provider === 'openai' ? 'openai' : 'ollama'
+  el.providerOllama.checked = provider === 'ollama'
+  el.providerOpenai.checked = provider === 'openai'
+  const level = LEVEL_IDS.includes(s?.level) ? s.level : 'off'
+  for (const r of el.settingsForm.querySelectorAll('input[name="level"]')) r.checked = r.value === level
+  const o = s?.openai || {}
+  el.settingsOllamaUrl.value = typeof s?.ollamaUrl === 'string' ? s.ollamaUrl : ''
+  el.settingsBaseUrl.value = o.baseUrl || ''
+  el.settingsTranslateModel.value = o.translateModel || ''
+  el.settingsChatModel.value = o.chatModel || ''
+  el.settingsThinkingOff.value = ['auto', 'none', 'reasoning_effort', 'enable_thinking', 'thinking', 'chat_template_kwargs'].includes(o.thinkingOff)
+    ? o.thinkingOff
+    : 'auto'
+  el.settingsStream.checked = o.stream === true
+  el.settingsApiKey.value = ''
+  el.settingsApiKey.type = 'password'
+  el.settingsKeyToggle.setAttribute('aria-pressed', 'false')
+  el.settingsKeyToggle.setAttribute('aria-label', '显示 API Key')
+  el.settingsKeyToggle.textContent = '显示'
+  state.settingsKeySet = Boolean(o.apiKeySet)
+  state.settingsClearKey = false
+  el.settingsModels.replaceChildren()
+  applyProviderVisibility(provider)
+  applyKeyState()
+  resetSettingsStatus()
+  setSettingsButtons()
+}
+
+function applyProviderVisibility(provider) {
+  const on = provider === 'openai'
+  el.settingsOpenaiFields.hidden = !on
+  el.settingsOpenaiFields.disabled = !on
+  el.settingsOllamaFields.hidden = on
+  el.settingsOllamaFields.disabled = on
+  el.settingsBaseUrl.required = on
+  el.settingsTranslateModel.required = on
+}
+
+function applyKeyState() {
+  const hint = state.settings?.openai?.apiKeyHint || '••••'
+  if (state.settingsKeySet) {
+    el.settingsApiKey.placeholder = state.settingsClearKey
+      ? '保存后将清除已保存的 Key'
+      : `已保存（${hint}），留空保持不变`
+  } else {
+    el.settingsApiKey.placeholder = 'sk-…（可留空，本地接口通常不需要）'
+  }
+  el.settingsClearKey.hidden = !state.settingsKeySet
+  el.settingsClearKey.textContent = state.settingsClearKey ? '撤销清除' : '清除已保存的 Key'
+  el.settingsApiKey.disabled = state.settingsClearKey
+  el.settingsKeyToggle.disabled = state.settingsClearKey
+}
+
+function toggleClearKey() {
+  if (!state.settingsKeySet) return
+  state.settingsClearKey = !state.settingsClearKey
+  if (state.settingsClearKey) el.settingsApiKey.value = ''
+  applyKeyState()
+  setSettingsStatus(state.settingsClearKey ? '保存后将清除已保存的 API Key' : '')
+}
+
+function toggleApiKeyVisibility() {
+  const show = el.settingsApiKey.type === 'password'
+  el.settingsApiKey.type = show ? 'text' : 'password'
+  el.settingsKeyToggle.setAttribute('aria-pressed', String(show))
+  el.settingsKeyToggle.setAttribute('aria-label', show ? '隐藏 API Key' : '显示 API Key')
+  el.settingsKeyToggle.textContent = show ? '隐藏' : '显示'
+}
+
+function setSettingsStatus(message, kind = '') {
+  el.settingsStatus.textContent = message || ''
+  el.settingsStatus.classList.toggle('is-ok', kind === 'ok')
+  el.settingsStatus.classList.toggle('is-error', kind === 'error')
+}
+
+function resetSettingsStatus() {
+  setSettingsStatus('')
+}
+
+function setSettingsButtons() {
+  const busy = state.settingsSaving || state.settingsTesting
+  el.settingsSave.disabled = busy
+  el.settingsTest.disabled = busy
+  el.settingsReset.disabled = busy
+  el.settingsSave.textContent = state.settingsSaving ? '保存中…' : '保存设置'
+  el.settingsTest.textContent = state.settingsTesting ? '测试中…' : '测试连接'
+}
+
+function collectSettings() {
+  return {
+    provider: el.providerOpenai.checked ? 'openai' : 'ollama',
+    ollamaUrl: el.settingsOllamaUrl.value.trim(),
+    level: el.settingsForm.querySelector('input[name="level"]:checked')?.value || 'off',
+    openai: {
+      baseUrl: el.settingsBaseUrl.value.trim(),
+      translateModel: el.settingsTranslateModel.value.trim(),
+      chatModel: el.settingsChatModel.value.trim(),
+      thinkingOff: el.settingsThinkingOff.value,
+      stream: el.settingsStream.checked,
+      apiKey: el.settingsApiKey.value.trim(),
+    },
+    clearKey: state.settingsClearKey,
+  }
+}
+
+async function saveSettingsForm(e) {
+  e.preventDefault()
+  if (state.settingsSaving || state.settingsTesting) return
+  const provider = el.providerOpenai.checked ? 'openai' : 'ollama'
+  if (provider === 'openai' && !el.settingsForm.reportValidity()) return
+  state.settingsSaving = true
+  setSettingsButtons()
+  setSettingsStatus('正在保存…')
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(collectSettings()),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `保存失败（HTTP ${res.status}）`)
+    state.settings = j
+    await loadConfig()
+    renderVocab()
+    if (state.word) {
+      renderWordCard()
+      positionWordCard()
+    }
+    el.settingsDialog.close()
+    const label = j.active === 'openai' ? `OpenAI 兼容 · ${j.openai.translateModel}` : '本地 Ollama'
+    const lv = j.level && j.level !== 'off' ? ` · 学习难度 ${LEVEL_NAMES[j.level] || j.level}` : ''
+    toast(`设置已保存：${label}${lv}`)
+    announce(`设置已保存，当前使用${label}${lv}`)
+  } catch (err) {
+    const message = err.message || '保存失败'
+    setSettingsStatus(message, 'error')
+    if (provider === 'openai') {
+      if (/接口地址|URL/.test(message)) el.settingsBaseUrl.focus()
+      else if (/模型/.test(message)) el.settingsTranslateModel.focus()
+    } else if (/Ollama/.test(message)) {
+      el.settingsOllamaUrl.focus()
+    }
+  } finally {
+    state.settingsSaving = false
+    setSettingsButtons()
+  }
+}
+
+async function testSettingsConnection() {
+  if (state.settingsTesting || state.settingsSaving) return
+  const provider = el.providerOpenai.checked ? 'openai' : 'ollama'
+  let payload
+  if (provider === 'openai') {
+    const baseUrl = el.settingsBaseUrl.value.trim()
+    if (!baseUrl) {
+      setSettingsStatus('请先填写接口地址（Base URL）', 'error')
+      el.settingsBaseUrl.focus()
+      return
+    }
+    try {
+      const u = new URL(baseUrl)
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') throw new Error('scheme')
+    } catch {
+      setSettingsStatus('接口地址不是有效的 URL，例如 https://api.openai.com/v1', 'error')
+      el.settingsBaseUrl.focus()
+      return
+    }
+    const typedKey = el.settingsApiKey.value.trim()
+    payload = { provider, baseUrl }
+    if (state.settingsClearKey) payload.apiKey = ''
+    else if (typedKey) payload.apiKey = typedKey
+  } else {
+    payload = { provider, ollamaUrl: el.settingsOllamaUrl.value.trim() }
+  }
+  state.settingsTesting = true
+  setSettingsButtons()
+  setSettingsStatus(provider === 'openai' ? '正在连接接口…' : '正在检查本地 Ollama…')
+  try {
+    const res = await fetch('/api/settings/test', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `连接失败（HTTP ${res.status}）`)
+    if (provider === 'openai') {
+      const models = Array.isArray(j.models) ? j.models.filter((x) => typeof x === 'string') : []
+      el.settingsModels.replaceChildren(
+        ...models.slice(0, 300).map((id) => {
+          const o = document.createElement('option')
+          o.value = id
+          return o
+        }),
+      )
+      const extra = models.length ? ` · 模型名已加入输入建议（${models.slice(0, 2).join('、')}${models.length > 2 ? ' 等' : ''}）` : ''
+      setSettingsStatus(`${j.message || '连接成功'}（${j.ms ?? 0} ms）${extra}`, 'ok')
+    } else {
+      const parts = []
+      if (j.chatModel) parts.push(`例句模型 ${j.chatModel}`)
+      if (j.models?.length) parts.push(`${j.models.length} 个 Hunyuan-MT 翻译模型`)
+      setSettingsStatus(`${j.message || '本地 Ollama 连接正常'}${parts.length ? ' · ' + parts.join(' · ') : ''}（${j.ms ?? 0} ms）`, 'ok')
+    }
+  } catch (err) {
+    setSettingsStatus(err.message || '连接失败', 'error')
+  } finally {
+    state.settingsTesting = false
+    setSettingsButtons()
+  }
+}
+
+function resetSettingsForm() {
+  el.providerOllama.checked = true
+  el.providerOpenai.checked = false
+  const off = el.settingsForm.querySelector('input[name="level"][value="off"]')
+  if (off) off.checked = true
+  el.settingsOllamaUrl.value = ''
+  el.settingsBaseUrl.value = ''
+  el.settingsApiKey.value = ''
+  el.settingsTranslateModel.value = ''
+  el.settingsChatModel.value = ''
+  el.settingsThinkingOff.value = 'auto'
+  el.settingsStream.checked = false
+  el.settingsModels.replaceChildren()
+  el.settingsApiKey.type = 'password'
+  el.settingsKeyToggle.setAttribute('aria-pressed', 'false')
+  el.settingsKeyToggle.setAttribute('aria-label', '显示 API Key')
+  el.settingsKeyToggle.textContent = '显示'
+  state.settingsClearKey = state.settingsKeySet
+  applyProviderVisibility('ollama')
+  applyKeyState()
+  setSettingsStatus(
+    state.settingsKeySet
+      ? '已恢复默认设置：点击「保存设置」后切回本地 Ollama，并清除已保存的 API Key。'
+      : '已恢复默认设置：点击「保存设置」后切回本地 Ollama。',
+  )
+}
+
+function onSettingsClosed() {
+  el.settingsApiKey.value = ''
+  el.settingsApiKey.type = 'password'
+  el.settingsKeyToggle.setAttribute('aria-pressed', 'false')
+  el.settingsKeyToggle.setAttribute('aria-label', '显示 API Key')
+  el.settingsKeyToggle.textContent = '显示'
+  state.settingsClearKey = false
+  el.settingsModels.replaceChildren()
+}
+
+// Light-dismiss fallback for browsers without `closedby` support (Safari).
+// Test pointer coordinates, not event.target: the <dialog> is also the target for its own padding.
+function bindLightDismiss(dialog) {
+  if (typeof HTMLDialogElement === 'undefined' || 'closedBy' in HTMLDialogElement.prototype) return
+  const outside = (e) => {
+    const r = dialog.getBoundingClientRect()
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+  }
+  let pressedOutside = false
+  dialog.addEventListener('pointerdown', (e) => {
+    pressedOutside = outside(e)
+  })
+  dialog.addEventListener('pointerup', (e) => {
+    if (pressedOutside && outside(e)) dialog.close()
+    pressedOutside = false
+  })
+}
+
+/* ---------- events ---------- */
+
+function bindEvents() {
+  el.form.addEventListener('submit', (e) => {
+    e.preventDefault()
+    const url = el.input.value.trim()
+    if (!url) {
+      showError('请输入文章链接')
+      el.input.focus()
+      return
+    }
+    startRead(url)
+  })
+
+  el.input.addEventListener('input', () => {
+    if (el.error.hidden) return
+    hideError()
+  })
+
+  document.querySelectorAll('.chip[data-url]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      el.input.value = chip.dataset.url
+      startRead(chip.dataset.url)
+    })
+  })
+
+  el.back.addEventListener('click', goBack)
+
+  el.stopRead.addEventListener('click', stopTranslation)
+
+  el.play.addEventListener('click', () => {
+    if (!state.doc) return
+    if (state.playing) stopPlayback()
+    else playFrom(0)
+  })
+
+  el.doc.addEventListener('click', onDocClick)
+  bindWordLookup()
+  bindVocab()
+
+  el.voice.addEventListener('change', () => {
+    const wasPlaying = state.playing
+    if (wasPlaying) stopPlayback(false)
+    state.voice = el.voice.value
+    clearAudioUrls()
+    const name = el.voice.selectedOptions[0]?.textContent.split(' · ')[0] || state.voice
+    announce(`音色已切换为 ${name}`)
+    if (state.doc && !state.reading && !wasPlaying) setStatus(`${state.doc.lines.length} 行 · 音色 ${name}`)
+  })
+
+  el.model.addEventListener('change', () => {
+    state.model = el.model.value
+  })
+
+  window.addEventListener('pagehide', () => {
+    state.readAbort?.abort()
+    clearAudioUrls()
+  })
+
+  window.addEventListener('scroll', maybeLoadMore, { passive: true })
+  window.addEventListener('resize', maybeLoadMore, { passive: true })
+}
+
+/* ---------- reading flow ---------- */
+
+// Translation is lazy: each request translates the title + 10 lines, and the page asks for the next
+// batch when the end of the translated text comes within reach of the viewport (or when playback
+// reaches an untranslated line). Nothing is translated until the reader gets there.
+const LAZY_MARGIN = 600
+
+function resolveWaiters() {
+  const waiting = state.translate.waiters.splice(0)
+  waiting.forEach((resolve) => resolve())
+}
+
+function resetTranslate() {
+  const t = state.translate
+  t.inFlight = false
+  t.paused = false
+  t.failed = false
+  t.stalled = false
+  t.prevDone = 0
+  t.next = -1
+  t.from = 0
+  t.range = null
+  t.batches = 0
+  resolveWaiters()
+}
+
+function translatedCount() {
+  return state.en.filter(Boolean).length
+}
+
+// One /api/read request -> resolves with its `done` event. `lazy` requests (the next batch) do not
+// re-render the page on `meta`; an `error` event or a stream that ends without `done` rejects.
+async function streamRead(body, signal, lazy) {
+  const res = await fetch('/api/read', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}))
+    throw new Error(j.error || `请求失败（HTTP ${res.status}）`)
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buf = ''
+  let doneEv = null
+  const consume = (line) => {
+    const ev = handleEvent(JSON.parse(line), lazy)
+    if (!ev) return
+    if (ev.type === 'done') doneEv = ev
+    else if (ev.type === 'error') throw new Error(ev.message || '处理失败')
+  }
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += value
+      let nl
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim()
+        buf = buf.slice(nl + 1)
+        if (line) consume(line)
+      }
+    }
+    const tail = buf.trim()
+    if (tail) consume(tail)
+  } catch (e) {
+    reader.cancel().catch(() => {})
+    throw e
+  }
+  if (!doneEv) throw new Error('翻译连接中断')
+  return doneEv
+}
+
+async function startRead(rawUrl) {
+  hideError()
+  stopPlayback(false)
+  clearAudioUrls()
+  state.readAbort?.abort()
+  const ac = new AbortController()
+  state.readAbort = ac
+  state.doc = null
+  state.en = []
+  state.titleEn = ''
+  state.cached = false
+  resetTranslate()
+  state.translate.inFlight = true
+  state.reading = true
+  setBusy(true)
+  setStatus('正在抓取正文…')
+  el.progress.hidden = true
+  el.stopRead.hidden = true
+
+  try {
+    const ev = await streamRead({ url: rawUrl, model: el.model.value || state.model }, ac.signal, false)
+    state.translate.batches = 1
+    onBatchDone(ev)
+  } catch (e) {
+    if (e.name === 'AbortError' || state.readAbort !== ac) return
+    const message = e.message || '处理失败'
+    if (!state.doc) {
+      showError(message)
+    } else {
+      state.translate.inFlight = false
+      state.reading = false
+      state.translate.failed = true
+      setStatus('处理中断：' + message)
+      toast(message)
+      updateLineMore()
+    }
+  } finally {
+    if (state.readAbort === ac) {
+      state.readAbort = null
+      state.translate.inFlight = false
+      state.reading = false
+      setBusy(false)
+    }
+  }
+}
+
+// Ask the server for the next batch (from = first untranslated line).
+async function translateNext() {
+  const t = state.translate
+  if (!state.doc || state.doc.lang !== 'zh' || t.inFlight || t.paused || t.failed) return
+  const from = state.en.findIndex((x) => !x)
+  if (from < 0) {
+    t.next = -1
+    updateLineMore()
+    return
+  }
+  const ac = new AbortController()
+  state.readAbort = ac
+  t.inFlight = true
+  t.from = from
+  t.range = null
+  t.stalled = false
+  t.prevDone = translatedCount()
+  state.reading = true
+  el.stopRead.hidden = false
+  updateLineMore()
+  setStatus('正在翻译…')
+  try {
+    const ev = await streamRead({ url: state.doc.url, model: el.model.value || state.model, from }, ac.signal, true)
+    t.batches++
+    onBatchDone(ev)
+  } catch (e) {
+    if (e.name === 'AbortError' || state.readAbort !== ac) return
+    t.inFlight = false
+    state.reading = false
+    t.failed = true
+    el.stopRead.hidden = true
+    setStatus('处理中断：' + (e.message || '处理失败'))
+    toast(e.message || '处理失败')
+    updateLineMore()
+    resolveWaiters()
+  } finally {
+    if (state.readAbort === ac) {
+      state.readAbort = null
+      t.inFlight = false
+      state.reading = false
+    }
+  }
+}
+
+// Start translating the next batch when the end of the translated text is about to scroll into view.
+function maybeLoadMore() {
+  const t = state.translate
+  if (!state.doc || el.doc.hidden || state.doc.lang !== 'zh' || t.inFlight || t.paused || t.failed || t.stalled || t.next < 0) return
+  const li = state.lineMore
+  if (!li || li.hidden) return
+  if (li.getBoundingClientRect().top <= window.innerHeight + LAZY_MARGIN) translateNext()
+}
+
+function onLineMoreClick() {
+  const t = state.translate
+  if (!state.doc || t.inFlight) return
+  t.paused = false
+  t.failed = false
+  t.stalled = false
+  updateLineMore()
+  translateNext()
+}
+
+// The "continue translating" row sits right before the first untranslated line.
+function updateLineMore() {
+  const t = state.translate
+  const li = state.lineMore
+  const btn = state.lineMoreBtn
+  if (!li || !btn || !state.doc) return
+  const n = state.doc.lines.length
+  // state.en is the source of truth: the row always sits before the first untranslated line.
+  const next = state.doc.lang === 'zh' ? state.en.findIndex((x) => !x) : -1
+  t.next = next
+  if (next < 0) {
+    li.hidden = true
+    return
+  }
+  const before = state.lineEls[next] || null
+  if (before ? li.nextSibling !== before : el.lines.lastElementChild !== li) {
+    if (before) el.lines.insertBefore(li, before)
+    else el.lines.append(li)
+  }
+  li.hidden = false
+  let text
+  if (t.inFlight) text = t.range ? `正在翻译第 ${t.range[0] + 1}–${t.range[1]} 行…` : '正在翻译…'
+  else if (t.failed) text = `重试翻译 · 剩 ${n - t.next} 行`
+  else text = `继续翻译 · 剩 ${n - t.next} 行`
+  btn.textContent = text
+  btn.disabled = t.inFlight
+  li.classList.toggle('is-loading', t.inFlight)
+}
+
+// A batch (or the first read) finished: update the status, the "continue" row and playback.
+function onBatchDone(ev) {
+  const t = state.translate
+  t.inFlight = false
+  t.range = null
+  state.reading = false
+  el.progress.hidden = true
+  el.stopRead.hidden = true
+  const doc = state.doc
+  const n = doc?.lines.length || 0
+  t.next = Number.isInteger(ev.next) ? ev.next : state.en.findIndex((x) => !x)
+  const done = translatedCount()
+  // A batch that added no line (nothing to replay, or an empty answer) must not be re-requested
+  // automatically in a loop; the "continue" row stays available for a manual retry.
+  t.stalled = t.next >= 0 && done <= (t.prevDone ?? -1)
+  const secs = ev.ms?.total ? (ev.ms.total / 1000).toFixed(1) + ' s' : ''
+  el.play.disabled = done === 0
+  if (t.next >= 0) {
+    el.docEnd.hidden = true
+    setStatus(`已翻译 ${done} / ${n} 行 · 下滑继续翻译`)
+  } else {
+    el.docEnd.hidden = false
+    if (doc.lang === 'en') setStatus(`${n} 行 · 原文为英文${secs ? ' · ' + secs : ''}`)
+    else if (ev.cached && t.batches <= 1) setStatus(`${n} 行 · 已缓存${secs ? ' · ' + secs : ''}`)
+    else setStatus(`${n} 行 · 翻译完成${t.batches > 1 || !secs ? '' : ' · ' + secs}`)
+    announce(`翻译完成，共 ${n} 行，可以开始朗读`)
+  }
+  updatePlayUI()
+  updateLineMore()
+  resolveWaiters()
+  refreshClassify()
+  maybeLoadMore()
+}
+
+function handleEvent(ev, lazy) {
+  switch (ev.type) {
+    case 'meta':
+      if (lazy) break
+      state.batch = Number.isInteger(ev.batch) && ev.batch > 0 ? ev.batch : state.batch
+      renderDoc(ev.doc, ev.cached)
+      break
+    case 'title':
+      if (ev.en) {
+        state.titleEn = ev.en
+        el.docTitleEn.textContent = ev.en
+        el.docTitleEn.hidden = false
+      }
+      break
+    case 'progress': {
+      if (!state.doc) break
+      el.progress.hidden = false
+      el.progress.max = Math.max(1, ev.total)
+      el.progress.value = Math.min(ev.done, ev.total)
+      if (Array.isArray(ev.range)) {
+        state.translate.range = ev.range
+        setStatus(`正在翻译第 ${ev.range[0] + 1}–${ev.range[1]} 行…`)
+      } else {
+        setStatus(state.cached ? '正在读取缓存…' : '正在整理译文…')
+      }
+      break
+    }
+    case 'line':
+      fillLine(ev.index, ev.en)
+      break
+    case 'done':
+    case 'error':
+      return ev
+    default:
+      break
+  }
+  return null
+}
+
+function renderDoc(doc, cached) {
+  closeWordCard()
+  resetClassify()
+  state.doc = doc
+  state.en = new Array(doc.lines.length).fill('')
+  state.titleEn = ''
+  state.cached = Boolean(cached)
+  state.reading = true
+  const t = state.translate
+  t.next = -1
+  t.paused = false
+  t.failed = false
+  t.stalled = false
+  t.prevDone = 0
+  t.range = null
+  t.batches = 0
+  state.playToken++
+
+  el.docTitle.textContent = doc.title
+  el.docTitleEn.textContent = ''
+  el.docTitleEn.hidden = true
+  el.docSource.textContent = [doc.site, doc.authors?.length ? doc.authors.join('、') : '', doc.publishedAt || '']
+    .filter(Boolean)
+    .join(' · ')
+
+  el.docMeta.replaceChildren()
+  const chips = [
+    `${doc.lines.length} 行`,
+    doc.lang === 'zh' ? '中文 → English' : 'English 原文',
+    labelOf(doc.model),
+  ]
+  if (doc.truncated) chips.push('仅前 400 行')
+  if (cached) chips.push('缓存')
+  for (const text of chips) {
+    const li = document.createElement('li')
+    li.textContent = text
+    el.docMeta.append(li)
+  }
+
+  buildLines(doc)
+  el.progress.hidden = false
+  el.progress.max = Math.max(1, doc.lines.length)
+  el.progress.value = 0
+  el.play.disabled = true
+  updatePlayUI()
+  el.docEnd.hidden = true
+  el.stopRead.hidden = doc.lang !== 'zh' || cached
+  setStatus(doc.lang === 'zh' ? (cached ? '正在读取缓存…' : '正在加载翻译模型…') : '正在读取原文…')
+  showDocView()
+
+  document.title = `${doc.title} · 拾页`
+  try {
+    history.replaceState(null, '', '?url=' + encodeURIComponent(doc.finalUrl || doc.url))
+  } catch {}
+}
+
+function buildLines(doc) {
+  el.lines.replaceChildren()
+  state.lineEls = []
+  state.enEls = []
+  state.playBtns = []
+  const frag = document.createDocumentFragment()
+
+  doc.lines.forEach((zh, i) => {
+    const li = document.createElement('li')
+    li.className = 'line'
+    li.dataset.index = String(i)
+
+    const no = document.createElement('span')
+    no.className = 'line-no'
+    no.setAttribute('aria-hidden', 'true')
+    no.textContent = String(i + 1).padStart(2, '0')
+
+    const body = document.createElement('div')
+    body.className = 'line-body'
+
+    const pZh = document.createElement('p')
+    pZh.className = 'line-zh'
+    pZh.lang = doc.lang === 'en' ? 'en' : 'zh-CN'
+    pZh.textContent = zh
+
+    const pEn = document.createElement('p')
+    pEn.className = 'line-en is-pending'
+    pEn.lang = 'en'
+    pEn.setAttribute('aria-hidden', 'true')
+    pEn.innerHTML = '<span class="bar" style="width:92%"></span><span class="bar" style="width:64%"></span>'
+
+    body.append(pZh, pEn)
+
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'line-play'
+    btn.dataset.play = String(i)
+    btn.setAttribute('aria-label', `从第 ${i + 1} 行开始朗读`)
+    btn.innerHTML = PLAY_SVG
+    btn.hidden = true
+
+    li.append(no, body, btn)
+    frag.append(li)
+
+    state.lineEls.push(li)
+    state.enEls.push(pEn)
+    state.playBtns.push(btn)
+  })
+
+  // "Continue translating" row: moved before the first untranslated line as batches arrive.
+  const more = document.createElement('li')
+  more.className = 'line-more'
+  more.id = 'line-more'
+  more.hidden = true
+  const moreBtn = document.createElement('button')
+  moreBtn.type = 'button'
+  moreBtn.className = 'line-more-btn'
+  moreBtn.id = 'line-more-btn'
+  moreBtn.addEventListener('click', onLineMoreClick)
+  more.append(moreBtn)
+  frag.append(more)
+  state.lineMore = more
+  state.lineMoreBtn = moreBtn
+
+  el.lines.append(frag)
+}
+
+function fillLine(i, en) {
+  if (!state.doc || i < 0 || i >= state.doc.lines.length) return
+  state.en[i] = en
+  const li = state.lineEls[i]
+  const pEn = state.enEls[i]
+  const btn = state.playBtns[i]
+  if (!li || !pEn) return
+
+  pEn.classList.remove('is-pending')
+  pEn.removeAttribute('aria-hidden')
+  pEn.textContent = en
+  btn.hidden = false
+  if (state.doc.lang === 'en' || en === state.doc.lines[i]) {
+    li.classList.add('is-same-lang')
+    if (state.doc.lang === 'en') li.classList.add('is-source-en')
+  }
+}
+
+function showDocView() {
+  if (el.doc.hidden) {
+    el.hero.hidden = true
+    el.doc.hidden = false
+  }
+  // A new article always starts at the top — even when it was opened from the reading-history
+  // dialog while the previous one was scrolled far down. Otherwise the "continue" row of the
+  // first batch would already sit inside the viewport and the next batch would load at once.
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  el.docTitle.focus({ preventScroll: true })
+}
+
+function stopTranslation() {
+  const t = state.translate
+  if (!state.reading) return
+  state.reading = false
+  t.inFlight = false
+  t.paused = true
+  state.readAbort?.abort()
+  state.readAbort = null
+  setBusy(false)
+  el.progress.hidden = true
+  el.stopRead.hidden = true
+  const total = state.doc?.lines.length || 0
+  const translated = translatedCount()
+  el.play.disabled = translated === 0
+  updatePlayUI()
+  setStatus(`已停止翻译 · ${translated} / ${total} 行`)
+  announce('已停止翻译')
+  updateLineMore()
+  resolveWaiters()
+  refreshClassify()
+}
+
+function goBack() {
+  closeWordCard()
+  if (el.classifyDialog.open) el.classifyDialog.close()
+  resetClassify()
+  state.readAbort?.abort()
+  state.readAbort = null
+  resetTranslate()
+  state.cached = false
+  state.reading = false
+  stopPlayback(false)
+  clearAudioUrls()
+  setBusy(false)
+  el.stopRead.hidden = true
+  el.doc.hidden = true
+  el.hero.hidden = false
+  el.input.readOnly = false
+  el.input.value = ''
+  hideError()
+  document.title = '拾页 Shiyé · 把链接读成双语有声文档'
+  try {
+    history.replaceState(null, '', location.pathname)
+  } catch {}
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  el.input.focus()
+}
+
+function setBusy(busy) {
+  el.submit.classList.toggle('is-busy', busy)
+  el.submit.querySelector('.btn-label').textContent = busy ? '正在抓取…' : '开始阅读'
+  el.input.readOnly = busy
+}
+
+function showError(message) {
+  el.error.textContent = message
+  el.error.hidden = false
+  el.input.setAttribute('aria-invalid', 'true')
+}
+
+function hideError() {
+  el.error.hidden = true
+  el.error.textContent = ''
+  el.input.removeAttribute('aria-invalid')
+}
+
+/* ---------- word lookup & vocabulary book ---------- */
+
+const EN_SELECTOR = '.line-en, .doc-title-en, .line-zh[lang="en"]'
+const SPEAKER_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.2l4.3 3.6V5.9L7.2 9.5H4Z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>'
+const TRASH_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 7.2h13M9.6 7.2V5.4h4.8v1.8M7.2 7.2l.8 11.2h8l.8-11.2M10.3 10.4v5.2M13.7 10.4v5.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+let pressTimer = null
+let pressStart = null
+let suppressClickUntil = 0
+
+function onDocClick(e) {
+  const btn = e.target.closest?.('[data-play]')
+  if (btn) {
+    const i = Number(btn.dataset.play)
+    if (state.playing) stopPlayback(false)
+    playFrom(i)
+    return
+  }
+  if (Date.now() < suppressClickUntil) return
+  const hit = wordRangeAt(e.clientX, e.clientY)
+  if (!hit) return
+  const host = englishHost(hit.node)
+  if (!host) return
+  // Let people drag-select text without popping up the dictionary.
+  const sel = window.getSelection()
+  if (sel && !sel.isCollapsed && sel.toString().trim().length > 1) return
+  openWordCard(hit, host)
+}
+
+function englishHost(target) {
+  const elem = target?.nodeType === Node.TEXT_NODE ? target.parentElement : target
+  const host = elem?.closest?.(EN_SELECTOR)
+  if (!host) return null
+  if (host.classList.contains('is-pending') || host.classList.contains('is-untranslated')) return null
+  if (!host.textContent.trim()) return null
+  return host
+}
+
+// Resolve the English word under a viewport point without wrapping text in spans.
+function wordRangeAt(x, y) {
+  let node = null
+  let offset = 0
+  if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y)
+    if (r) {
+      node = r.startContainer
+      offset = r.startOffset
+    }
+  } else if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y)
+    if (p) {
+      node = p.offsetNode
+      offset = p.offset
+    }
+  }
+  if (!node || node.nodeType !== Node.TEXT_NODE) return null
+  const text = node.textContent || ''
+  if (!text) return null
+  const isWord = (c) => /[A-Za-z0-9'’-]/.test(c)
+  if (offset >= text.length) offset = text.length - 1
+  if (!isWord(text[offset]) && offset > 0 && isWord(text[offset - 1])) offset--
+  if (!isWord(text[offset])) return null
+  let start = offset
+  let end = offset + 1
+  while (start > 0 && isWord(text[start - 1])) start--
+  while (end < text.length && isWord(text[end])) end++
+  while (start < end && !/[A-Za-z]/.test(text[start])) start++
+  while (end > start && !/[A-Za-z]/.test(text[end - 1])) end--
+  while (end > start && /['’]/.test(text[end - 1])) end--
+  if (end - start < 1) return null
+  return { node, start, end, word: text.slice(start, end) }
+}
+
+function clientWord(raw) {
+  const w = String(raw || '')
+    .trim()
+    .replace(/^[^A-Za-z]+/, '')
+    .replace(/[^A-Za-z'’-]+$/, '')
+    .replace(/['’]-?$/, '')
+  if (!w || !/^[A-Za-z][A-Za-z'’-]*$/.test(w)) return null
+  const display = w.length === 1 ? w.toUpperCase() : w.toLowerCase()
+  return { display, key: display.toLowerCase() }
+}
+
+function setWordHighlight(range) {
+  try {
+    if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return
+    CSS.highlights.delete('word-lookup')
+    CSS.highlights.set('word-lookup', new Highlight(range))
+  } catch {}
+}
+
+function clearWordHighlight() {
+  try {
+    if (typeof CSS !== 'undefined' && CSS.highlights) CSS.highlights.delete('word-lookup')
+  } catch {}
+}
+
+function bindWordLookup() {
+  el.doc.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return
+    const host = englishHost(e.target)
+    if (!host) return
+    pressStart = { x: e.clientX, y: e.clientY }
+    clearTimeout(pressTimer)
+    pressTimer = setTimeout(() => {
+      pressTimer = null
+      suppressClickUntil = Date.now() + 800
+      if (!pressStart) return
+      const hit = wordRangeAt(pressStart.x, pressStart.y)
+      if (hit) {
+        const h = englishHost(hit.node)
+        if (h) openWordCard(hit, h)
+      }
+    }, 420)
+  })
+  const cancelPress = () => {
+    clearTimeout(pressTimer)
+    pressTimer = null
+    pressStart = null
+  }
+  el.doc.addEventListener('pointermove', (e) => {
+    if (!pressTimer || !pressStart) return
+    if (Math.abs(e.clientX - pressStart.x) > 10 || Math.abs(e.clientY - pressStart.y) > 10) cancelPress()
+  })
+  el.doc.addEventListener('pointerup', cancelPress)
+  el.doc.addEventListener('pointercancel', cancelPress)
+  el.doc.addEventListener('contextmenu', (e) => {
+    // Touch long-press opens the word card instead of the OS text menu.
+    if (matchMedia('(hover: none)').matches && englishHost(e.target)) e.preventDefault()
+  })
+
+  el.wpClose.addEventListener('click', closeWordCard)
+  el.wpSpeak.addEventListener('click', () => state.word && speakWord(state.word.display))
+  el.wpAdd.addEventListener('click', toggleWordInVocab)
+  el.wpExamplesBtn.addEventListener('click', () => requestExamples(Boolean(state.word?.examples.length)))
+  el.wpExampleList.addEventListener('click', onExampleClick)
+
+  el.wordPop.addEventListener('toggle', (e) => {
+    if (e.newState === 'closed') onWordCardClosed()
+  })
+  // Click / tap anywhere outside the card closes it (the Popover API also light-dismisses; this covers
+  // older WebViews, the class-based fallback and synthetic clicks). Use composedPath(): a click target
+  // may have been replaced by its own handler (e.g. the example play button swaps its icon), after
+  // which contains(target) is false even though the click started inside the card.
+  document.addEventListener('pointerdown', (e) => {
+    if (!state.word || !isWordCardOpen()) return
+    if (!e.composedPath().includes(el.wordPop)) closeWordCard()
+  }, true)
+  document.addEventListener('click', (e) => {
+    if (!state.word || !isWordCardOpen()) return
+    if (e.composedPath().includes(el.wordPop)) return
+    if (englishHost(e.target)) return // tapping another word opens that word instead
+    closeWordCard()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && el.wordPop.classList.contains('is-open')) closeWordCard()
+  })
+  window.addEventListener('scroll', onViewportChange, true)
+  window.addEventListener('resize', onViewportChange)
+}
+
+function onViewportChange(e) {
+  if (!state.word || !isWordCardOpen()) return
+  if (e.type === 'resize') {
+    closeWordCard()
+    return
+  }
+  if (e.target instanceof Node && el.wordPop.contains(e.target)) return
+  positionWordCard()
+}
+
+function isWordCardOpen() {
+  try {
+    if (el.wordPop.matches(':popover-open')) return true
+  } catch {}
+  return el.wordPop.classList.contains('is-open')
+}
+
+async function openWordCard(hit, host) {
+  const w = clientWord(hit.word)
+  if (!w) return
+  const range = new Range()
+  range.setStart(hit.node, hit.start)
+  range.setEnd(hit.node, hit.end)
+  setWordHighlight(range)
+
+  const sentence = (host.textContent || '').trim()
+  const saved = state.vocab.find((v) => v.word.toLowerCase() === w.key)
+  const token = ++state.wordToken
+  state.word = {
+    display: w.display,
+    key: w.key,
+    context: sentence,
+    anchor: range,
+    meaning: saved?.meaning || '',
+    phonetic: saved?.phonetic || '',
+    examples: Array.isArray(saved?.examples) ? saved.examples.slice() : [],
+    saved: Boolean(saved),
+    loading: !saved?.meaning,
+    error: '',
+    note: '',
+    roots: null,
+    rootsBase: '',
+    source: '',
+    dictBase: '',
+    books: [],
+    phrases: [],
+    exSource: '',
+    exRemaining: 0,
+    exShown: [],
+    exLoading: false,
+    addSaving: false,
+  }
+  renderWordCard()
+  showWordCard()
+  if (state.cfg?.features?.roots !== false) loadWordRoots(w.key, token)
+
+  // The offline dictionary is always asked first (instant, no model). Words already in the
+  // vocabulary book only ask for dictionary data, so saved words never trigger a model call.
+  try {
+    const res = await fetch('/api/word', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ word: w.display, dictOnly: Boolean(saved) }),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `查词失败（HTTP ${res.status}）`)
+    if (token !== state.wordToken || !state.word) return
+    const card = state.word
+    if (j.source === 'dict') {
+      card.source = 'dict'
+      card.dictBase = j.base || ''
+      card.books = j.books || []
+      card.phrases = j.phrases || []
+      card.meaning = j.meaning || card.meaning
+      if (j.phonetic) card.phonetic = j.phonetic
+      const dictExamples = Array.isArray(j.examples) ? j.examples : []
+      if (dictExamples.length) {
+        card.examples = dictExamples
+        card.exSource = 'dict'
+        card.exRemaining = Number(j.exRemaining) || 0
+        card.exShown = dictExamples.map((ex) => ex.en)
+      }
+      // The server has already updated the saved entry: mirror it so the vocabulary drawer stays in step.
+      if (saved) {
+        saved.meaning = card.meaning
+        saved.phonetic = card.phonetic
+        if (card.examples.length) saved.examples = card.examples.slice()
+        renderVocab()
+      }
+    } else if (!saved) {
+      card.meaning = j.meaning || ''
+      if (j.phonetic) card.phonetic = j.phonetic
+      if (Array.isArray(j.examples) && j.examples.length) card.examples = j.examples
+      card.source = j.source || ''
+    }
+    card.loading = false
+    if (!card.examples.length && state.cfg?.features?.examples !== false) {
+      card.note = '点「生成例句」看看这个词怎么用'
+    }
+    renderWordCard()
+    positionWordCard()
+  } catch (e) {
+    if (token !== state.wordToken || !state.word) return
+    if (state.word.meaning) return
+    state.word.loading = false
+    state.word.error = e.message || '查词失败'
+    renderWordCard()
+  }
+}
+
+function showWordCard() {
+  const pop = el.wordPop
+  if (typeof pop.showPopover === 'function' && 'popover' in HTMLElement.prototype) {
+    try {
+      if (!pop.matches(':popover-open')) pop.showPopover()
+    } catch {}
+  } else {
+    pop.classList.add('is-open')
+  }
+  positionWordCard()
+}
+
+function closeWordCard() {
+  const pop = el.wordPop
+  let open = false
+  try {
+    open = pop.matches(':popover-open')
+  } catch {}
+  if (open && typeof pop.hidePopover === 'function') pop.hidePopover()
+  else if (pop.classList.contains('is-open')) {
+    pop.classList.remove('is-open')
+    onWordCardClosed()
+  }
+}
+
+function onWordCardClosed() {
+  state.wordToken++
+  state.word = null
+  stopExampleAudio()
+  clearWordHighlight()
+}
+
+function positionWordCard() {
+  const w = state.word
+  if (!w) return
+  const pop = el.wordPop
+  const rect = w.anchor.getBoundingClientRect()
+  const vw = document.documentElement.clientWidth
+  const vh = window.innerHeight
+  const gap = 8
+  if (rect.bottom < 0 || rect.top > vh) {
+    closeWordCard()
+    return
+  }
+  const pr = pop.getBoundingClientRect()
+  const pw = pr.width || 320
+  const ph = pr.height || 160
+  let left = rect.left + rect.width / 2 - pw / 2
+  left = Math.max(gap, Math.min(left, vw - pw - gap))
+  let top = rect.bottom + gap
+  if (top + ph > vh - gap && rect.top - gap - ph >= gap) top = rect.top - gap - ph
+  top = Math.max(gap, Math.min(top, vh - ph - gap))
+  pop.style.left = Math.round(left) + 'px'
+  pop.style.top = Math.round(top) + 'px'
+}
+
+const EX_PLAY_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.4 5.6v12.8L18.8 12 8.4 5.6Z" fill="currentColor"/></svg>'
+const EX_STOP_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.6" fill="currentColor"/></svg>'
+const STAR_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.7l2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.72 6.9 19.4l.97-5.68L3.75 9.7l5.7-.83L12 3.7Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+
+// Mirrors favoriteId() in lib/words.js so the client can recognise favourites without asking the server.
+function favId(word, en) {
+  return (
+    String(word || '').trim().toLowerCase() +
+    '|' +
+    String(en || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim()
+  )
+}
+
+function isFavorite(id) {
+  return state.favorites.some((f) => f.id === id)
+}
+
+function exampleItem(ex, word, showWord = false) {
+  const li = document.createElement('li')
+  li.className = 'ex-item'
+  li.dataset.exWord = word || ''
+  li.dataset.exEn = ex.en || ''
+  li.dataset.exZh = ex.zh || ''
+
+  const text = document.createElement('div')
+  text.className = 'ex-text'
+  if (showWord && word) {
+    const w = document.createElement('p')
+    w.className = 'ex-word'
+    w.lang = 'en'
+    w.textContent = word
+    text.append(w)
+  }
+  const en = document.createElement('p')
+  en.className = 'ex-en'
+  en.lang = 'en'
+  en.textContent = ex.en || ''
+  text.append(en)
+  if (ex.zh) {
+    const zh = document.createElement('p')
+    zh.className = 'ex-zh'
+    zh.textContent = ex.zh
+    text.append(zh)
+  }
+
+  const actions = document.createElement('div')
+  actions.className = 'ex-actions'
+  const play = document.createElement('button')
+  play.type = 'button'
+  play.className = 'ex-btn'
+  play.dataset.exSpeak = ''
+  const fav = document.createElement('button')
+  fav.type = 'button'
+  fav.className = 'ex-btn'
+  fav.dataset.exFav = favId(word, ex.en)
+  fav.innerHTML = STAR_SVG
+  actions.append(play, fav)
+  const row = document.createElement('div')
+  row.className = 'ex-row'
+  row.append(text, actions)
+  li.append(row)
+
+  applyPlayState(play, Boolean(state.playingEx) && state.playingEx === ex.en)
+  applyFavState(fav, isFavorite(fav.dataset.exFav))
+  return li
+}
+
+function applyPlayState(btn, on) {
+  btn.classList.toggle('is-playing', on)
+  btn.setAttribute('aria-label', on ? '停止朗读例句' : '朗读例句')
+  btn.title = on ? '停止' : '朗读例句'
+  btn.innerHTML = on ? EX_STOP_SVG : EX_PLAY_SVG
+}
+
+function applyFavState(btn, on) {
+  btn.classList.toggle('is-fav', on)
+  btn.setAttribute('aria-pressed', String(on))
+  btn.setAttribute('aria-label', on ? '取消收藏例句' : '收藏例句')
+  btn.title = on ? '取消收藏' : '收藏例句'
+}
+
+function syncExPlayButtons() {
+  document.querySelectorAll('[data-ex-speak]').forEach((btn) => {
+    const li = btn.closest('.ex-item')
+    applyPlayState(btn, Boolean(state.playingEx) && li?.dataset.exEn === state.playingEx)
+  })
+}
+
+function syncFavButtons() {
+  document.querySelectorAll('[data-ex-fav]').forEach((btn) => {
+    applyFavState(btn, isFavorite(btn.dataset.exFav))
+    btn.disabled = false
+  })
+}
+
+function stopExampleAudio() {
+  if (state.playingEx) {
+    state.playingEx = ''
+    wordAudio.pause()
+  }
+  syncExPlayButtons()
+}
+
+async function speakExample(li) {
+  const text = li?.dataset.exEn || ''
+  if (!text) return
+  if (state.playingEx === text) {
+    stopExampleAudio()
+    return
+  }
+  stopExampleAudio()
+  if (state.playing) stopPlayback(false)
+  state.playingEx = text
+  syncExPlayButtons()
+  try {
+    const url = await getAudioUrl(text)
+    if (state.playingEx !== text) return
+    wordAudio.pause()
+    wordAudio.src = url
+    state.playingEx = text
+    syncExPlayButtons()
+    await wordAudio.play()
+  } catch (e) {
+    if (state.playingEx === text) {
+      state.playingEx = ''
+      syncExPlayButtons()
+      toast(e.message || '朗读失败')
+    }
+  }
+}
+
+function onExampleClick(e) {
+  const speakBtn = e.target.closest?.('[data-ex-speak]')
+  if (speakBtn) {
+    const li = speakBtn.closest('.ex-item')
+    if (li) speakExample(li)
+    return true
+  }
+  const favBtn = e.target.closest?.('[data-ex-fav]')
+  if (favBtn) {
+    const li = favBtn.closest('.ex-item')
+    if (li) toggleFavoriteExample(li, favBtn)
+    return true
+  }
+  return false
+}
+
+async function toggleFavoriteExample(li, btn) {
+  if (btn.disabled) return
+  const word = li.dataset.exWord || ''
+  const en = li.dataset.exEn || ''
+  const zh = li.dataset.exZh || ''
+  const id = favId(word, en)
+  btn.disabled = true
+  try {
+    if (isFavorite(id)) {
+      const res = await fetch('/api/favorites?id=' + encodeURIComponent(id), { method: 'DELETE' })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || '取消收藏失败')
+      state.favorites = state.favorites.filter((f) => f.id !== id)
+      toast('已取消收藏例句')
+      announce('已取消收藏例句')
+    } else {
+      // Only the example itself is sent — the article sentence is never attached to a favourite.
+      const res = await fetch('/api/favorites', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ word, en, zh }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || '收藏失败')
+      state.favorites = [j.item, ...state.favorites.filter((f) => f.id !== j.item.id)]
+      toast(`已收藏 ${word} 的例句（不附原文）`)
+      announce(`已收藏例句：${en}`)
+    }
+    renderVocab()
+  } catch (err) {
+    toast(err.message || '操作失败')
+    btn.disabled = false
+  }
+}
+
+async function loadFavorites() {
+  try {
+    const res = await fetch('/api/favorites', { headers: { accept: 'application/json' } })
+    if (!res.ok) return
+    const j = await res.json()
+    state.favorites = Array.isArray(j.items) ? j.items : []
+    renderVocab()
+  } catch {}
+}
+
+function phraseItem(p) {
+  const li = document.createElement('li')
+  li.className = 'wp-phrase'
+  const en = document.createElement('strong')
+  en.lang = 'en'
+  en.textContent = p.phrase || ''
+  const zh = document.createElement('span')
+  zh.textContent = p.translation || ''
+  li.append(en, zh)
+  return li
+}
+
+function renderWordCard() {
+  const w = state.word
+  if (!w) return
+  el.wpWord.textContent = w.display
+  el.wpPhonetic.textContent = w.phonetic || ''
+  el.wpPhonetic.hidden = !w.phonetic
+  el.wpContext.textContent = w.context || ''
+  el.wpContext.hidden = !w.context
+  el.wpMeaning.textContent = w.meaning || (w.loading ? '查询中…' : w.error || '')
+  el.wpMeaning.classList.toggle('is-loading', !w.meaning && !!w.loading)
+  el.wpMeaning.classList.toggle('is-error', !w.meaning && !!w.error)
+
+  // Where the meaning came from: the offline dictionary first, machine translation otherwise.
+  let source = ''
+  if (w.source === 'dict') {
+    const parts = []
+    if (w.dictBase) parts.push(`原形 ${w.dictBase}`)
+    if (w.books?.length) parts.push(w.books.join(' / '))
+    source = '离线词典' + (parts.length ? ' · ' + parts.join(' · ') : '')
+  } else if (w.meaning && !w.loading) {
+    source = w.source === 'mt' ? '离线词典未收录 · 机器翻译' : w.source === 'llm' ? '离线词典未收录 · AI 释义' : ''
+  }
+  el.wpSource.textContent = source
+  el.wpSource.hidden = !source
+
+  renderWordRoots(w)
+
+  const phrases = w.phrases || []
+  el.wpPhrases.hidden = !phrases.length
+  el.wpPhraseList.replaceChildren(...phrases.slice(0, 4).map((p) => phraseItem(p)))
+
+  el.wpExamples.hidden = !w.examples.length
+  el.wpExamplesHint.textContent = w.exSource === 'dict' ? '离线词典 · 可朗读 · 点 ☆ 收藏' : '可朗读 · 点 ☆ 收藏'
+  el.wpExampleList.replaceChildren(...w.examples.map((ex) => exampleItem(ex, w.display)))
+
+  el.wpNote.hidden = !w.note
+  el.wpNote.textContent = w.note || ''
+
+  el.wpAdd.textContent = w.saved ? '已在生词本 · 移出' : '加入生词本'
+  el.wpAdd.classList.toggle('is-saved', w.saved)
+  el.wpAdd.disabled = w.addSaving || (!w.meaning && !w.saved)
+
+  const llmAvailable = state.cfg?.features?.examples !== false
+  const moreDict = w.exSource === 'dict' && w.exRemaining > 0
+  const canMore = llmAvailable || moreDict
+  let label = '生成例句'
+  if (w.exLoading) label = moreDict ? '加载中…' : '生成中…'
+  else if (w.examples.length) label = canMore ? '换一批例句' : '已显示全部例句'
+  el.wpExamplesBtn.textContent = label
+  el.wpExamplesBtn.disabled = w.exLoading || !canMore
+  el.wpExamplesBtn.title = canMore
+    ? ''
+    : w.examples.length
+      ? '离线词典里的例句已经全部显示；安装对话模型后可生成更多例句'
+      : '没有可用的例句模型：请安装 Ollama 对话模型，或在「模型设置」里配置 OpenAI 兼容接口'
+}
+
+async function loadWordRoots(key, token) {
+  try {
+    const res = await fetch('/api/roots/lookup?word=' + encodeURIComponent(key), { headers: { accept: 'application/json' } })
+    if (!res.ok) return
+    const j = await res.json()
+    if (token !== state.wordToken || !state.word) return
+    state.word.roots = j.entry || null
+    state.word.rootsBase = j.base || ''
+    renderWordCard()
+    positionWordCard()
+  } catch {}
+}
+
+function renderWordRoots(w) {
+  const entry = w.roots
+  el.wpRoots.hidden = !entry
+  el.wpRootList.replaceChildren()
+  if (!entry) return
+  const title = el.wpRoots.querySelector('.wp-section-title')
+  if (title) title.textContent = w.rootsBase && w.rootsBase !== w.key ? `词根词缀 · 原形 ${w.rootsBase}` : '词根词缀'
+  for (const c of entry.components) {
+    const li = document.createElement('li')
+    li.className = 'wp-root'
+    const form = document.createElement('strong')
+    form.lang = 'en'
+    form.textContent = morphemeForm(c)
+    const role = document.createElement('span')
+    role.className = `cl-role cl-role-${c.role}`
+    role.textContent = ROLE_LABEL[c.role] || '词素'
+    const gloss = document.createElement('span')
+    gloss.className = 'wp-root-gloss'
+    gloss.textContent = c.gloss || '结合例词记忆'
+    li.append(form, role, gloss)
+    el.wpRootList.append(li)
+  }
+}
+
+async function requestExamples(refresh) {
+  const w = state.word
+  if (!w || w.exLoading) return
+  const llmAvailable = state.cfg?.features?.examples !== false
+  const moreDict = w.exSource === 'dict' && w.exRemaining > 0
+  if (!llmAvailable && !moreDict) {
+    toast(
+      w.examples.length
+        ? '离线词典里的例句已经全部显示；安装对话模型后可生成更多例句'
+        : '没有可用的例句模型：请在 Ollama 里安装一个通用对话模型（如 qwen3.5），或在「模型设置」里配置 OpenAI 兼容接口',
+    )
+    return
+  }
+  const token = state.wordToken
+  w.exLoading = true
+  w.note = moreDict ? '正在从离线词典取下一批例句…' : '正在生成例句…首次使用需要加载模型，可能要 10 秒左右'
+  renderWordCard()
+  try {
+    const res = await fetch('/api/examples', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        word: w.display,
+        context: w.context,
+        refresh,
+        // 换一批: every dictionary sentence already shown on this card is skipped, so the dictionary
+        // walks through its own examples first; once they run out (or the model wrote the current
+        // ones) the chat model takes over.
+        exclude: w.exSource === 'dict' ? [...new Set([...w.exShown, ...w.examples.map((ex) => ex.en)])] : w.examples.map((ex) => ex.en),
+        skipDict: w.exSource === 'llm',
+      }),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `例句生成失败（HTTP ${res.status}）`)
+    const savedEntry = state.vocab.find((v) => v.word.toLowerCase() === w.key)
+    if (savedEntry) {
+      savedEntry.meaning = j.meaning || savedEntry.meaning
+      savedEntry.phonetic = j.phonetic || savedEntry.phonetic
+      savedEntry.examples = j.examples || savedEntry.examples
+      renderVocab()
+    }
+    if (token !== state.wordToken || state.word !== w) return
+    w.meaning = j.meaning || w.meaning
+    w.phonetic = j.phonetic || w.phonetic
+    if (Array.isArray(j.examples)) w.examples = j.examples
+    w.exSource = j.source === 'dict' ? 'dict' : 'llm'
+    w.exRemaining = j.source === 'dict' ? Number(j.exRemaining) || 0 : 0
+    if (j.source === 'dict') w.exShown = [...new Set([...w.exShown, ...w.examples.map((ex) => ex.en)])]
+    w.error = ''
+    w.note = ''
+  } catch (e) {
+    if (token === state.wordToken && state.word === w) w.note = e.message || '例句生成失败'
+  } finally {
+    w.exLoading = false
+    if (state.word === w) {
+      renderWordCard()
+      positionWordCard()
+    }
+  }
+}
+
+async function toggleWordInVocab() {
+  const w = state.word
+  if (!w || w.addSaving) return
+  w.addSaving = true
+  renderWordCard()
+  try {
+    if (w.saved) {
+      const res = await fetch('/api/vocab?word=' + encodeURIComponent(w.key), { method: 'DELETE' })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || '移出失败')
+      state.vocab = state.vocab.filter((v) => v.word.toLowerCase() !== w.key)
+      if (state.word === w) w.saved = false
+      renderVocab()
+      toast(`已把 ${w.display} 移出生词本`)
+      announce(`${w.display} 已移出生词本`)
+    } else {
+      const doc = state.doc
+      const payload = {
+        word: w.display,
+        meaning: w.meaning,
+        phonetic: w.phonetic,
+        examples: w.examples,
+        context: {
+          sentence: w.context,
+          title: doc ? state.titleEn || doc.title : '',
+          url: doc ? doc.finalUrl || doc.url : '',
+        },
+      }
+      const res = await fetch('/api/vocab', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || '加入失败')
+      state.vocab = [j.entry, ...state.vocab.filter((v) => v.word.toLowerCase() !== w.key)]
+      if (state.word === w) w.saved = true
+      renderVocab()
+      toast(`已把 ${w.display} 加入生词本`)
+      announce(`${w.display} 已加入生词本`)
+    }
+  } catch (e) {
+    toast(e.message || '操作失败')
+  } finally {
+    w.addSaving = false
+    if (state.word === w) renderWordCard()
+  }
+}
+
+async function speakWord(word) {
+  if (!word) return
+  stopExampleAudio()
+  if (state.playing) stopPlayback(false)
+  try {
+    const url = await getAudioUrl(word)
+    wordAudio.src = url
+    await wordAudio.play()
+  } catch (e) {
+    toast(e.message || '朗读失败')
+  }
+}
+
+/* ---------- reading history (top-left brand button) ---------- */
+
+let historyConfirmTimer = null
+const HISTORY_EMPTY_TEXT = '还没有阅读记录。读过的文章会出现在这里。'
+
+function bindHistory() {
+  el.brandBtn.addEventListener('click', openHistory)
+  el.historyClose.addEventListener('click', () => el.historyDialog.close())
+  el.historyDialog.addEventListener('close', resetHistoryConfirm)
+  el.historyList.addEventListener('click', onHistoryListClick)
+  el.historyClear.addEventListener('click', onHistoryClear)
+  bindLightDismiss(el.historyDialog)
+}
+
+async function openHistory() {
+  closeWordCard()
+  resetHistoryConfirm()
+  if (!el.historyDialog.open) el.historyDialog.showModal()
+  el.historyList.replaceChildren()
+  el.historyCount.textContent = ''
+  el.historyClear.disabled = true
+  el.historyEmpty.hidden = false
+  el.historyEmpty.textContent = '正在读取…'
+  try {
+    const res = await fetch('/api/history', { headers: { accept: 'application/json' } })
+    if (!res.ok) throw new Error('HTTP ' + res.status)
+    const j = await res.json()
+    state.history = Array.isArray(j.items) ? j.items : []
+    el.historyEmpty.textContent = HISTORY_EMPTY_TEXT
+  } catch {
+    state.history = []
+    el.historyEmpty.textContent = '无法读取阅读历史'
+  }
+  if (el.historyDialog.open) renderHistory()
+}
+
+function renderHistory() {
+  const items = state.history
+  el.historyList.replaceChildren(...items.map(historyItem))
+  el.historyEmpty.hidden = items.length > 0
+  el.historyCount.textContent = items.length ? `${items.length} 篇` : ''
+  el.historyClear.disabled = items.length === 0
+}
+
+function historyItem(item) {
+  const li = document.createElement('li')
+  li.className = 'history-item'
+  const current = Boolean(state.doc && (item.url === state.doc.url || item.url === state.doc.finalUrl))
+  if (current) li.classList.add('is-current')
+
+  const open = document.createElement('button')
+  open.type = 'button'
+  open.className = 'history-open'
+  open.dataset.historyOpen = item.url
+  if (current) open.setAttribute('aria-current', 'true')
+
+  const title = document.createElement('strong')
+  title.className = 'history-item-title'
+  title.textContent = item.title || item.url
+  const meta = document.createElement('span')
+  meta.className = 'history-item-meta'
+  meta.textContent = [item.site || hostOf(item.url), formatHistoryTime(item.ts), item.lines ? `${item.lines} 行` : '', current ? '正在阅读' : '']
+    .filter(Boolean)
+    .join(' · ')
+  open.append(title, meta)
+
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.className = 'wp-icon history-remove'
+  remove.dataset.historyRemove = item.url
+  remove.setAttribute('aria-label', `删除历史记录：${item.title || item.url}`)
+  remove.title = '删除这条记录'
+  remove.innerHTML = TRASH_SVG
+
+  const row = document.createElement('div')
+  row.className = 'history-row'
+  row.append(open, remove)
+  li.append(row)
+  return li
+}
+
+function formatHistoryTime(ts) {
+  const t = Number(ts) || 0
+  if (!t) return ''
+  const d = new Date(t)
+  if (Number.isNaN(d.getTime())) return ''
+  const pad = (n) => String(n).padStart(2, '0')
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`
+  if (d.getFullYear() === new Date().getFullYear()) return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${hm}`
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
+function onHistoryListClick(e) {
+  const removeBtn = e.target.closest?.('[data-history-remove]')
+  if (removeBtn) {
+    removeHistoryItem(removeBtn.dataset.historyRemove)
+    return
+  }
+  const openBtn = e.target.closest?.('[data-history-open]')
+  if (!openBtn) return
+  const url = openBtn.dataset.historyOpen
+  el.historyDialog.close()
+  // Already on this article: just close the list.
+  if (state.doc && (url === state.doc.url || url === state.doc.finalUrl)) return
+  el.input.value = url
+  startRead(url)
+}
+
+async function removeHistoryItem(url) {
+  try {
+    const res = await fetch('/api/history?url=' + encodeURIComponent(url), { method: 'DELETE' })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || '删除失败')
+    state.history = state.history.filter((x) => x.url !== url)
+    renderHistory()
+    announce('已删除这条阅读记录')
+  } catch (e) {
+    toast(e.message || '删除失败')
+  }
+}
+
+function resetHistoryConfirm() {
+  clearTimeout(historyConfirmTimer)
+  historyConfirmTimer = null
+  state.historyConfirm = false
+  el.historyClear.textContent = '清空历史'
+}
+
+async function onHistoryClear() {
+  if (!state.history.length) return
+  if (!state.historyConfirm) {
+    state.historyConfirm = true
+    el.historyClear.textContent = '再点一次确认清空'
+    clearTimeout(historyConfirmTimer)
+    historyConfirmTimer = setTimeout(resetHistoryConfirm, 4000)
+    return
+  }
+  resetHistoryConfirm()
+  try {
+    const res = await fetch('/api/history', { method: 'DELETE' })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || '清空失败')
+    state.history = []
+    renderHistory()
+    toast('已清空阅读历史')
+    announce('已清空阅读历史')
+  } catch (e) {
+    toast(e.message || '清空失败')
+  }
+}
+
+/* ---------- vocabulary book ---------- */
+
+function bindVocab() {
+  el.vocabBtn.addEventListener('click', openVocab)
+  el.vocabClose.addEventListener('click', () => el.vocabDialog.close())
+  el.vocabList.addEventListener('click', onVocabListClick)
+  el.favoritesList.addEventListener('click', onVocabListClick)
+  el.vocabDialog.addEventListener('close', stopExampleAudio)
+  bindVocabTabs()
+  bindLightDismiss(el.vocabDialog)
+}
+
+async function loadVocab() {
+  try {
+    const res = await fetch('/api/vocab', { headers: { accept: 'application/json' } })
+    if (!res.ok) return
+    const j = await res.json()
+    state.vocab = Array.isArray(j.words) ? j.words : []
+    renderVocab()
+  } catch {}
+}
+
+function openVocab() {
+  loadVocab()
+  loadFavorites()
+  renderVocab()
+  if (!el.vocabDialog.open) el.vocabDialog.showModal()
+}
+
+function bindVocabTabs() {
+  const tabs = { words: el.tabWords, favorites: el.tabFavorites }
+  const panels = { words: el.vocabPanelWords, favorites: el.vocabPanelFavorites }
+  const select = (name, focus = false) => {
+    for (const [key, tab] of Object.entries(tabs)) {
+      const on = key === name
+      tab.setAttribute('aria-selected', String(on))
+      tab.tabIndex = on ? 0 : -1
+      panels[key].hidden = !on
+      if (on && focus) tab.focus()
+    }
+  }
+  el.tabWords.addEventListener('click', () => select('words'))
+  el.tabFavorites.addEventListener('click', () => select('favorites'))
+  el.vocabDialog.addEventListener('keydown', (e) => {
+    const tab = e.target.closest?.('.vocab-tab')
+    if (!tab) return
+    const cur = tab === el.tabFavorites ? 'favorites' : 'words'
+    let next = ''
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') next = cur === 'words' ? 'favorites' : 'words'
+    else if (e.key === 'Home') next = 'words'
+    else if (e.key === 'End') next = 'favorites'
+    if (!next) return
+    e.preventDefault()
+    select(next, true)
+  })
+}
+
+function renderVocab() {
+  const words = state.vocab
+  const favs = state.favorites
+  el.vocabTotal.textContent = String(words.length)
+  el.favoritesTotal.textContent = String(favs.length)
+  const total = words.length + favs.length
+  el.vocabCount.hidden = total === 0
+  el.vocabCount.textContent = total > 99 ? '99+' : String(total)
+  el.vocabEmpty.hidden = words.length > 0
+  el.vocabList.replaceChildren(...words.map(vocabItem))
+  el.favoritesEmpty.hidden = favs.length > 0
+  el.favoritesList.replaceChildren(...favs.map((f) => exampleItem(f, f.word, true)))
+  syncFavButtons()
+  syncExPlayButtons()
+}
+
+function vocabItem(entry) {
+  const li = document.createElement('li')
+  li.className = 'vocab-item'
+
+  const head = document.createElement('div')
+  head.className = 'vi-head'
+
+  const word = document.createElement('strong')
+  word.className = 'vi-word'
+  word.lang = 'en'
+  word.textContent = entry.word
+
+  const ph = document.createElement('span')
+  ph.className = 'vi-phonetic'
+  ph.lang = 'en'
+  ph.textContent = entry.phonetic || ''
+
+  const speak = document.createElement('button')
+  speak.type = 'button'
+  speak.className = 'wp-icon'
+  speak.dataset.viSpeak = entry.word
+  speak.setAttribute('aria-label', `朗读 ${entry.word}`)
+  speak.title = '朗读'
+  speak.innerHTML = SPEAKER_SVG
+
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.className = 'wp-icon'
+  remove.dataset.viRemove = entry.word
+  remove.setAttribute('aria-label', `把 ${entry.word} 移出生词本`)
+  remove.title = '移出生词本'
+  remove.innerHTML = TRASH_SVG
+
+  head.append(word, ph, speak, remove)
+  li.append(head)
+
+  if (entry.meaning) {
+    const meaning = document.createElement('p')
+    meaning.className = 'vi-meaning'
+    meaning.textContent = entry.meaning
+    li.append(meaning)
+  }
+
+  if (entry.context?.sentence) {
+    const ctx = document.createElement('p')
+    ctx.className = 'vi-context'
+    ctx.lang = 'en'
+    ctx.textContent = entry.context.sentence
+    li.append(ctx)
+  }
+
+  if (entry.examples?.length) {
+    const ol = document.createElement('ol')
+    ol.className = 'vi-examples'
+    for (const ex of entry.examples) ol.append(exampleItem(ex, entry.word))
+    li.append(ol)
+  }
+
+  const actions = document.createElement('div')
+  actions.className = 'vi-actions'
+  const exBtn = document.createElement('button')
+  exBtn.type = 'button'
+  exBtn.className = 'wp-btn'
+  exBtn.dataset.viExamples = entry.word
+  exBtn.textContent = entry.examples?.length ? '换一批例句' : '生成例句'
+  // Without a chat model, 换一批 still works while the offline dictionary has sentences left.
+  if (state.cfg?.features?.examples === false && !entry.examples?.length) {
+    exBtn.disabled = true
+    exBtn.title = '没有可用的例句模型：请安装 Ollama 对话模型，或在「模型设置」里配置 OpenAI 兼容接口'
+  }
+  actions.append(exBtn)
+  li.append(actions)
+
+  return li
+}
+
+async function onVocabListClick(e) {
+  if (onExampleClick(e)) return
+
+  const speakBtn = e.target.closest('[data-vi-speak]')
+  if (speakBtn) {
+    speakWord(speakBtn.dataset.viSpeak)
+    return
+  }
+
+  const rmBtn = e.target.closest('[data-vi-remove]')
+  if (rmBtn) {
+    const word = rmBtn.dataset.viRemove
+    rmBtn.disabled = true
+    try {
+      const res = await fetch('/api/vocab?word=' + encodeURIComponent(word), { method: 'DELETE' })
+      if (!res.ok) throw new Error('移出失败')
+      state.vocab = state.vocab.filter((v) => v.word.toLowerCase() !== word.toLowerCase())
+      renderVocab()
+      if (state.word && state.word.key === word.toLowerCase()) {
+        state.word.saved = false
+        renderWordCard()
+      }
+      toast(`已把 ${word} 移出生词本`)
+      announce(`${word} 已移出生词本`)
+    } catch (err) {
+      toast(err.message || '移出失败')
+      rmBtn.disabled = false
+    }
+    return
+  }
+
+  const exBtn = e.target.closest('[data-vi-examples]')
+  if (exBtn) {
+    const word = exBtn.dataset.viExamples
+    const entry = state.vocab.find((v) => v.word === word)
+    if (!entry) return
+    exBtn.disabled = true
+    exBtn.textContent = '生成中…'
+    // Every dictionary sentence already shown for this entry is skipped (kept in memory only).
+    const shown = [...new Set([...(entry._shown || []), ...(entry.examples || []).map((ex) => ex.en)])]
+    try {
+      const res = await fetch('/api/examples', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          word: entry.word,
+          context: entry.context?.sentence || '',
+          refresh: Boolean(entry.examples?.length),
+          exclude: shown,
+        }),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || '例句生成失败')
+      entry.meaning = j.meaning || entry.meaning
+      entry.phonetic = j.phonetic || entry.phonetic
+      entry.examples = Array.isArray(j.examples) ? j.examples : entry.examples
+      if (j.source === 'dict') entry._shown = [...new Set([...shown, ...(j.examples || []).map((ex) => ex.en)])]
+      renderVocab()
+      if (state.word && state.word.key === entry.word.toLowerCase()) {
+        state.word.meaning = entry.meaning
+        state.word.phonetic = entry.phonetic
+        state.word.examples = entry.examples || []
+        state.word.exSource = j.source === 'dict' ? 'dict' : 'llm'
+        state.word.exRemaining = j.source === 'dict' ? Number(j.exRemaining) || 0 : 0
+        if (j.source === 'dict') state.word.exShown = [...new Set([...(state.word.exShown || []), ...(j.examples || []).map((ex) => ex.en)])]
+        state.word.error = ''
+        renderWordCard()
+      }
+    } catch (err) {
+      toast(err.message || '例句生成失败')
+      exBtn.disabled = false
+      exBtn.textContent = entry.examples?.length ? '换一批例句' : '生成例句'
+    }
+    return
+  }
+}
+
+/* ---------- root & affix vocabulary classification ---------- */
+
+function morphemeForm(m) {
+  const s = String(m?.morpheme || '')
+  return m?.role === 'prefix' ? s + '-' : m?.role === 'suffix' ? '-' + s : s
+}
+
+function clEl(tag, className, text) {
+  const n = document.createElement(tag)
+  if (className) n.className = className
+  if (text !== undefined) n.textContent = text
+  return n
+}
+
+function clBtn(className, text, opts = {}) {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = className
+  if (text) b.textContent = text
+  if (opts.pressed !== undefined) b.setAttribute('aria-pressed', String(Boolean(opts.pressed)))
+  if (opts.label) b.setAttribute('aria-label', opts.label)
+  if (opts.title) b.title = opts.title
+  if (opts.disabled) b.disabled = true
+  if (opts.data) for (const [k, v] of Object.entries(opts.data)) b.dataset[k] = String(v)
+  return b
+}
+
+function classifyTabEls() {
+  return {
+    article: [el.clTabArticle, el.clPanelArticle],
+    library: [el.clTabLibrary, el.clPanelLibrary],
+    flash: [el.clTabFlash, el.clPanelFlash],
+    quiz: [el.clTabQuiz, el.clPanelQuiz],
+  }
+}
+
+function loadClassifyProgress() {
+  const c = state.classify
+  try {
+    const arr = JSON.parse(localStorage.getItem(CL_MASTERED_KEY) || '[]')
+    if (Array.isArray(arr)) c.mastered = new Set(arr.filter((x) => typeof x === 'string' && x.includes(':')))
+  } catch {}
+  try {
+    const q = JSON.parse(localStorage.getItem(CL_QUIZ_KEY) || '{}')
+    const answered = Math.max(0, Math.floor(Number(q.answered) || 0))
+    const correct = Math.min(answered, Math.max(0, Math.floor(Number(q.correct) || 0)))
+    c.quiz.stats = { answered, correct }
+  } catch {}
+}
+
+function saveMastered() {
+  try {
+    localStorage.setItem(CL_MASTERED_KEY, JSON.stringify([...state.classify.mastered]))
+  } catch {}
+}
+
+function saveQuizStats() {
+  try {
+    localStorage.setItem(CL_QUIZ_KEY, JSON.stringify(state.classify.quiz.stats))
+  } catch {}
+}
+
+function bindClassify() {
+  loadClassifyProgress()
+  el.classifyBtn.addEventListener('click', openClassify)
+  el.classifyClose.addEventListener('click', () => el.classifyDialog.close())
+  el.classifyDialog.addEventListener('close', onClassifyClosed)
+  el.classifyDialog.addEventListener('click', onClassifyClick)
+  el.classifyDialog.addEventListener('toggle', onClassifyToggle, true)
+  el.clSearch.addEventListener('input', () => {
+    state.classify.libQuery = el.clSearch.value
+    renderLibraryList()
+  })
+  bindClassifyTabs()
+  bindLightDismiss(el.classifyDialog)
+}
+
+function bindClassifyTabs() {
+  const map = classifyTabEls()
+  for (const key of CLASSIFY_TABS) map[key][0].addEventListener('click', () => selectClassifyTab(key))
+  el.classifyDialog.addEventListener('keydown', (e) => {
+    const tab = e.target.closest?.('.classify-tabs [role="tab"]')
+    if (!tab) return
+    const cur = CLASSIFY_TABS.find((k) => map[k][0] === tab)
+    if (!cur) return
+    const i = CLASSIFY_TABS.indexOf(cur)
+    let next = ''
+    if (e.key === 'ArrowRight') next = CLASSIFY_TABS[(i + 1) % CLASSIFY_TABS.length]
+    else if (e.key === 'ArrowLeft') next = CLASSIFY_TABS[(i - 1 + CLASSIFY_TABS.length) % CLASSIFY_TABS.length]
+    else if (e.key === 'Home') next = CLASSIFY_TABS[0]
+    else if (e.key === 'End') next = CLASSIFY_TABS[CLASSIFY_TABS.length - 1]
+    if (!next) return
+    e.preventDefault()
+    selectClassifyTab(next, { focus: true, scroll: true })
+  })
+}
+
+function selectClassifyTab(name, { focus = false, scroll = false } = {}) {
+  if (!CLASSIFY_TABS.includes(name)) name = 'article'
+  state.classify.tab = name
+  const map = classifyTabEls()
+  for (const key of CLASSIFY_TABS) {
+    const [tab, panel] = map[key]
+    const on = key === name
+    tab.setAttribute('aria-selected', String(on))
+    tab.tabIndex = on ? 0 : -1
+    panel.hidden = !on
+  }
+  const [tab] = map[name]
+  if (focus) tab.focus()
+  if (scroll) {
+    try {
+      tab.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' })
+    } catch {}
+  }
+  onClassifyTabShown(name)
+}
+
+function onClassifyTabShown(name) {
+  if (!el.classifyDialog.open) return
+  const c = state.classify
+  if (name === 'article') {
+    if (!c.data && !c.loading && !c.error) loadClassify()
+    renderArticlePanel()
+    return
+  }
+  if (!c.library && !c.libPromise) ensureLibrary()
+  if (name === 'library') renderLibraryPanel()
+  else if (name === 'flash') renderFlashPanel()
+  else renderQuizPanel()
+}
+
+function openClassify() {
+  closeWordCard()
+  if (!el.classifyDialog.open) el.classifyDialog.showModal()
+  selectClassifyTab(state.classify.tab)
+}
+
+function onClassifyClosed() {
+  stopExampleAudio()
+}
+
+function onClassifyToggle(e) {
+  const d = e.target
+  if (!d?.matches?.('details.cl-group')) return
+  const key = d.dataset.group
+  if (!key) return
+  if (d.open) state.classify.openGroups.add(key)
+  else state.classify.openGroups.delete(key)
+}
+
+function resetClassify() {
+  const c = state.classify
+  c.token++
+  c.data = null
+  c.loading = false
+  c.error = ''
+  c.roleFilter = 'all'
+  c.openGroups = new Set()
+  resetFlashDeck()
+  c.quiz.current = null
+  c.quiz.selected = -1
+  c.quiz.answered = false
+  el.classifyBtn.disabled = true
+  el.classifyBtn.title = '翻译完成后可按词根词缀分类学习'
+  el.classifyBadge.hidden = true
+  el.classifyBadge.textContent = '0'
+  el.clArticleTotal.textContent = '0'
+  el.clArticleBody.replaceChildren()
+  state.lineEls.forEach((x) => x.classList.remove('is-located'))
+}
+
+function refreshClassify() {
+  const ready = Boolean(state.doc) && state.en.some((x) => x)
+  el.classifyBtn.disabled = !ready
+  el.classifyBtn.title = ready ? '按词根词缀分类学习这篇译文' : '翻译完成后可按词根词缀分类学习'
+  if (ready) loadClassify()
+}
+
+async function loadClassify() {
+  const doc = state.doc
+  if (!doc) return null
+  const c = state.classify
+  const token = ++c.token
+  const payload = { title: state.titleEn || doc.title || '', lines: state.en.map((x) => x || '') }
+  c.loading = true
+  c.error = ''
+  if (el.classifyDialog.open && c.tab === 'article') renderArticlePanel()
+  try {
+    const res = await fetch('/api/roots/classify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const j = await res.json().catch(() => ({}))
+    if (!res.ok) throw new Error(j.error || `分类失败（HTTP ${res.status}）`)
+    if (token !== c.token) return null
+    c.data = j
+    c.loading = false
+    c.error = ''
+    c.openGroups = new Set((j.groups || []).slice(0, 2).map((g) => g.key))
+    updateClassifyBadge()
+    if (el.classifyDialog.open && c.tab === 'article') renderArticlePanel()
+    return j
+  } catch (e) {
+    if (token !== c.token) return null
+    c.loading = false
+    c.error = e.message || '分类失败'
+    if (el.classifyDialog.open && c.tab === 'article') renderArticlePanel()
+    return null
+  }
+}
+
+function updateClassifyBadge() {
+  const n = state.classify.data?.stats?.matched || 0
+  el.classifyBadge.hidden = n === 0
+  el.classifyBadge.textContent = n > 99 ? '99+' : String(n)
+  el.clArticleTotal.textContent = String(n)
+}
+
+function ensureLibrary(force = false) {
+  const c = state.classify
+  if (c.library && !force) return Promise.resolve(c.library)
+  if (c.libPromise && !force) return c.libPromise
+  const token = ++c.libToken
+  c.libLoading = true
+  c.libError = ''
+  if (force) c.library = null
+  renderClassifyPanel()
+  c.libPromise = (async () => {
+    try {
+      const res = await fetch('/api/roots/library', { headers: { accept: 'application/json' } })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || `加载失败（HTTP ${res.status}）`)
+      if (token !== c.libToken) return null
+      c.library = j
+      c.libError = ''
+      resetFlashDeck()
+      el.clLibraryTotal.textContent = String(j.morphemes?.length || 0)
+      return j
+    } catch (e) {
+      if (token !== c.libToken) return null
+      c.libError = e.message || '加载词根词缀库失败'
+      return null
+    } finally {
+      if (token === c.libToken) {
+        c.libLoading = false
+        c.libPromise = null
+        if (el.classifyDialog.open) renderClassifyPanel()
+      }
+    }
+  })()
+  return c.libPromise
+}
+
+function renderClassifyPanel() {
+  if (!el.classifyDialog.open) return
+  const tab = state.classify.tab
+  if (tab === 'article') renderArticlePanel()
+  else if (tab === 'library') renderLibraryPanel()
+  else if (tab === 'flash') renderFlashPanel()
+  else renderQuizPanel()
+}
+
+function clLoading(text) {
+  const p = clEl('p', 'cl-state', text)
+  p.setAttribute('role', 'status')
+  return p
+}
+
+function clError(message, retryLabel) {
+  const box = clEl('div', 'cl-empty')
+  box.append(clEl('p', 'cl-empty-title', message))
+  box.append(clBtn('wp-btn', retryLabel, { data: { clRetry: '' } }))
+  return box
+}
+
+function renderArticlePanel() {
+  const c = state.classify
+  const body = el.clArticleBody
+  if (c.loading) {
+    body.replaceChildren(clLoading('正在按词根词缀拆解译文…'))
+    return
+  }
+  if (c.error) {
+    body.replaceChildren(clError(c.error, '重新分类'))
+    return
+  }
+  const data = c.data
+  if (!data) {
+    body.replaceChildren(clLoading('正在按词根词缀拆解译文…'))
+    return
+  }
+  const frag = document.createDocumentFragment()
+  const stats = data.stats
+  const statGrid = clEl('dl', 'cl-stats')
+  for (const [num, label] of [[stats.matched, '命中单词'], [stats.groups, '词根词缀'], [stats.occurrences, '出现次数']]) {
+    const item = clEl('div', 'cl-stat')
+    item.append(clEl('dt', '', label), clEl('dd', '', String(num)))
+    statGrid.append(item)
+  }
+  frag.append(statGrid)
+  const totalGroups = data.groups.length
+  const masteredGroups = data.groups.filter((g) => c.mastered.has(g.key)).length
+  frag.append(
+    clEl(
+      'p',
+      'cl-meta',
+      `全文 ${stats.tokens} 词（${stats.unique} 个不同单词）· 已掌握 ${masteredGroups} / ${totalGroups} 组 · 词库 ${data.source.entries} 词 / ${data.source.libraryMorphemes} 个词根词缀（cigen · MIT）`,
+    ),
+  )
+  if (!totalGroups) {
+    const empty = clEl('div', 'cl-empty')
+    empty.append(clEl('p', 'cl-empty-title', '这篇译文里暂时没有命中词库的单词'))
+    empty.append(clEl('p', '', '词库收录的是由常见词根词缀构成的单词；可以去词根词缀库浏览，或直接做闪卡与小测。'))
+    empty.append(clBtn('wp-btn wp-btn-primary', '去词根词缀库看看', { data: { clGotoTab: 'library' } }))
+    frag.append(empty)
+    body.replaceChildren(frag)
+    return
+  }
+  const filters = clEl('div', 'cl-filters')
+  filters.setAttribute('role', 'group')
+  filters.setAttribute('aria-label', '按角色筛选本文词汇')
+  for (const [role, label] of [['all', '全部'], ['prefix', '前缀'], ['root', '词根'], ['suffix', '后缀']]) {
+    filters.append(clBtn('cl-filter', label, { pressed: c.roleFilter === role, data: { clRole: role } }))
+  }
+  frag.append(filters)
+  const wrap = clEl('div', '')
+  wrap.id = 'cl-groups-wrap'
+  frag.append(wrap)
+  body.replaceChildren(frag)
+  renderArticleGroups()
+}
+
+function renderArticleGroups() {
+  const wrap = document.getElementById('cl-groups-wrap')
+  const c = state.classify
+  const data = c.data
+  if (!wrap || !data) return
+  const groups = data.groups.filter((g) => c.roleFilter === 'all' || g.role === c.roleFilter)
+  if (!groups.length) {
+    wrap.replaceChildren(clEl('p', 'cl-empty-note', '这个角色下没有命中词，换一个筛选看看。'))
+    return
+  }
+  const list = clEl('div', 'cl-groups')
+  for (const g of groups) list.append(groupCard(g, data))
+  wrap.replaceChildren(list)
+}
+
+function groupCard(g, data) {
+  const c = state.classify
+  const mastered = c.mastered.has(g.key)
+  const details = document.createElement('details')
+  details.className = 'cl-group' + (mastered ? ' is-mastered' : '')
+  details.dataset.group = g.key
+  details.open = c.openGroups.has(g.key)
+
+  const summary = document.createElement('summary')
+  summary.className = 'cl-group-summary'
+  const head = clEl('span', 'cl-group-head')
+  const form = clEl('strong', 'cl-form', morphemeForm(g))
+  form.lang = 'en'
+  head.append(form)
+  head.append(clEl('span', `cl-role cl-role-${g.role}`, ROLE_LABEL[g.role] || '词素'))
+  head.append(clEl('span', 'cl-gloss', g.gloss || '结合例词记忆'))
+  if (mastered) head.append(clEl('span', 'cl-done-tag', '已掌握'))
+  summary.append(head)
+  summary.append(clEl('span', 'cl-group-count', `${g.count} 词 · 库中 ${g.libraryCount} 词`))
+  details.append(summary)
+
+  const inner = clEl('div', 'cl-group-body')
+  const bar = clEl('div', 'cl-group-bar')
+  const masterText = mastered ? '已掌握 · 点击取消' : '标记这组已掌握'
+  bar.append(
+    clBtn('wp-btn cl-master-btn' + (mastered ? ' is-saved' : ''), masterText, {
+      pressed: mastered,
+      label: `${masterText}：${morphemeForm(g)}`,
+      data: { clMaster: g.key },
+    }),
+  )
+  inner.append(bar)
+  const ul = clEl('ul', 'cl-words')
+  for (const word of g.words) {
+    const w = data.words[word]
+    if (w) ul.append(classifyWordItem(w))
+  }
+  inner.append(ul)
+  details.append(inner)
+  return details
+}
+
+function classifyWordItem(w) {
+  const li = clEl('li', 'cl-word')
+  const head = clEl('div', 'cl-word-head')
+  const word = clEl('strong', 'cl-word-text', w.word)
+  word.lang = 'en'
+  head.append(word)
+  const speak = clBtn('cl-icon-btn', '', { label: `朗读 ${w.word}`, title: '朗读', data: { clSpeak: w.word } })
+  speak.innerHTML = SPEAKER_SVG
+  head.append(speak)
+  head.append(clEl('span', 'cl-word-meaning', w.meaning))
+  li.append(head)
+
+  const comps = clEl('p', 'cl-comps')
+  w.components.forEach((comp, i) => {
+    if (i) comps.append(clEl('span', 'cl-plus', '+'))
+    const chip = clEl('span', `cl-comp cl-comp-${comp.role}`)
+    const f = clEl('strong', '', morphemeForm(comp))
+    f.lang = 'en'
+    chip.append(f, clEl('span', 'cl-comp-gloss', comp.gloss || '结合例词记忆'))
+    comps.append(chip)
+  })
+  li.append(comps)
+
+  const metaParts = []
+  if (w.forms.length) metaParts.push(`文中形式：${w.forms.join('、')}`)
+  if (w.count > 1) metaParts.push(`共出现 ${w.count} 次`)
+  if (w.titleHit) metaParts.push('出现在标题')
+  if (metaParts.length) li.append(clEl('p', 'cl-forms', metaParts.join(' · ')))
+  if (w.note) li.append(clEl('p', 'cl-note', `助记：${w.note}`))
+
+  const actions = clEl('div', 'cl-word-actions')
+  const saved = state.vocab.some((v) => v.word.toLowerCase() === w.word)
+  const addText = saved ? '已在生词本 · 移出' : '加入生词本'
+  actions.append(clBtn('wp-btn' + (saved ? ' is-saved' : ''), addText, { label: `${addText}：${w.word}`, data: { clAdd: w.word } }))
+  if (w.lines.length) {
+    const first = w.lines[0] + 1
+    const more = w.lines.length > 1 ? ` 等 ${w.lines.length} 行` : ''
+    const all = w.lines.map((i) => i + 1)
+    actions.append(
+      clBtn('wp-btn', '定位到译文', {
+        label: `定位到译文：${w.word}（第 ${first} 行${more}）`,
+        title: `第 ${all.slice(0, 6).join('、')}${all.length > 6 ? '…' : ''} 行`,
+        data: { clLocate: w.lines[0] },
+      }),
+    )
+  }
+  li.append(actions)
+  return li
+}
+
+function updateLibFilterButtons() {
+  el.clLibFilters.querySelectorAll('[data-cl-lib-role]').forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.dataset.clLibRole === state.classify.libRole))
+  })
+}
+
+function renderLibraryPanel() {
+  updateLibFilterButtons()
+  renderLibraryList()
+}
+
+function renderLibraryList() {
+  const c = state.classify
+  const body = el.clLibBody
+  if (c.libError && !c.library) {
+    el.clLibCount.textContent = '词根词缀库加载失败'
+    body.replaceChildren(clError(c.libError, '重新加载'))
+    return
+  }
+  if (!c.library) {
+    el.clLibCount.textContent = '正在加载词根词缀库…'
+    body.replaceChildren(clLoading('正在加载词根词缀库…'))
+    return
+  }
+  const lib = c.library
+  const q = c.libQuery.trim().toLowerCase()
+  const role = c.libRole
+  let wordKeys = null
+  if (q) {
+    wordKeys = new Set()
+    for (const e of Object.values(lib.words || {})) {
+      if (e.word.includes(q) || (e.meaning || '').toLowerCase().includes(q)) {
+        for (const comp of e.components) wordKeys.add(comp.key)
+      }
+    }
+  }
+  const matches = lib.morphemes.filter((m) => {
+    if (role !== 'all' && m.role !== role) return false
+    if (!q) return true
+    if (m.morpheme.includes(q) || (m.gloss || '').toLowerCase().includes(q)) return true
+    if (m.examples.some((w) => w.includes(q))) return true
+    return wordKeys.has(m.key)
+  })
+  const filtered = Boolean(q) || role !== 'all'
+  el.clLibCount.textContent = filtered
+    ? `显示 ${matches.length} / ${lib.morphemes.length} 个词根词缀 · 已掌握 ${c.mastered.size} 个`
+    : `共 ${lib.morphemes.length} 个词根词缀（前缀 ${lib.source.roles.prefix} · 词根 ${lib.source.roles.root} · 后缀 ${lib.source.roles.suffix}）· 已掌握 ${c.mastered.size} 个`
+  if (!matches.length) {
+    body.replaceChildren(clEl('p', 'cl-empty-note', '没有找到匹配的词根词缀，换个关键词或角色试试。'))
+    return
+  }
+  const ul = clEl('ul', 'cl-lib-list')
+  for (const m of matches) ul.append(libraryItem(m))
+  body.replaceChildren(ul)
+}
+
+function libraryItem(m) {
+  const c = state.classify
+  const mastered = c.mastered.has(m.key)
+  const li = clEl('li', 'cl-lib-item' + (mastered ? ' is-mastered' : ''))
+  const head = clEl('div', 'cl-lib-head')
+  const form = clEl('strong', 'cl-form', morphemeForm(m))
+  form.lang = 'en'
+  head.append(form)
+  head.append(clEl('span', `cl-role cl-role-${m.role}`, ROLE_LABEL[m.role] || '词素'))
+  head.append(clEl('span', 'cl-gloss', m.gloss || '结合例词记忆'))
+  head.append(clEl('span', 'cl-lib-count', `库中 ${m.count} 词`))
+  li.append(head)
+  const ex = clEl('p', 'cl-lib-examples')
+  ex.append(clEl('span', '', '例词：'))
+  const words = clEl('span', '', m.examples.slice(0, 6).join('、') + (m.examples.length > 6 ? ' 等' : ''))
+  words.lang = 'en'
+  ex.append(words)
+  li.append(ex)
+  const masterText = mastered ? '已掌握 · 点击取消' : '标记已掌握'
+  const actions = clEl('div', 'cl-word-actions')
+  actions.append(
+    clBtn('wp-btn cl-master-btn' + (mastered ? ' is-saved' : ''), masterText, {
+      pressed: mastered,
+      label: `${masterText}：${morphemeForm(m)}`,
+      data: { clMaster: m.key },
+    }),
+  )
+  li.append(actions)
+  return li
+}
+
+/* ---------- flash cards ---------- */
+
+function resetFlashDeck() {
+  state.classify.flash = { order: [], idx: 0, revealed: false, built: false }
+}
+
+function renderFlashPanel() {
+  const c = state.classify
+  const body = el.clFlashBody
+  if (c.libError && !c.library) {
+    body.replaceChildren(clError(c.libError, '重新加载'))
+    return
+  }
+  const lib = c.library
+  if (!lib) {
+    body.replaceChildren(clLoading('正在加载词根词缀库…'))
+    return
+  }
+  const f = c.flash
+  if (!f.built) {
+    f.order = lib.morphemes.filter((m) => !c.mastered.has(m.key)).map((m) => m.key)
+    f.idx = 0
+    f.revealed = false
+    f.built = true
+  }
+  if (!f.order.length) {
+    renderFlashDone(body, lib)
+    return
+  }
+  const byKey = new Map(lib.morphemes.map((m) => [m.key, m]))
+  f.order = f.order.filter((k) => byKey.has(k))
+  if (!f.order.length) {
+    f.built = false
+    renderFlashPanel()
+    return
+  }
+  if (f.idx >= f.order.length) f.idx = 0
+  const m = byKey.get(f.order[f.idx])
+
+  const top = clEl('div', 'cl-flash-top')
+  top.append(clEl('p', 'cl-count', `第 ${f.idx + 1} / ${f.order.length} 张 · 已掌握 ${c.mastered.size} / ${lib.morphemes.length}`))
+  const prog = document.createElement('progress')
+  prog.className = 'cl-progress'
+  prog.max = lib.morphemes.length
+  prog.value = c.mastered.size
+  prog.setAttribute('aria-label', '词根词缀掌握进度')
+  top.append(prog)
+  body.replaceChildren(top)
+
+  const card = clEl('div', 'cl-flash-card')
+  const tags = clEl('div', 'cl-flash-tags')
+  tags.append(clEl('span', `cl-role cl-role-${m.role}`, ROLE_LABEL[m.role] || '词素'))
+  tags.append(clEl('span', 'cl-flash-hint', f.revealed ? '释义' : '先回忆它的含义'))
+  card.append(tags)
+  const form = clEl('p', 'cl-flash-form', morphemeForm(m))
+  form.lang = 'en'
+  card.append(form)
+  if (f.revealed) {
+    card.append(clEl('p', 'cl-flash-gloss', m.gloss || '结合例词记忆'))
+    const ex = clEl('p', 'cl-flash-examples')
+    ex.append(clEl('span', '', '例词：'))
+    const exWords = clEl('span', '', m.examples.slice(0, 6).join('、') + (m.examples.length > 6 ? ' 等' : ''))
+    exWords.lang = 'en'
+    ex.append(exWords)
+    card.append(ex)
+  } else {
+    card.append(clEl('p', 'cl-flash-prompt', '它表示什么意思？'))
+  }
+  body.append(card)
+
+  const actions = clEl('div', 'cl-flash-actions')
+  if (f.revealed) {
+    actions.append(clBtn('wp-btn cl-flash-btn', '再想想', { data: { clFlashSkip: '' } }))
+    actions.append(clBtn('wp-btn wp-btn-primary cl-flash-btn', '认识了', { title: '标记为已掌握并看下一张', data: { clFlashKnow: '' } }))
+  } else {
+    actions.append(clBtn('wp-btn wp-btn-primary cl-flash-btn', '显示答案', { data: { clFlashReveal: '' } }))
+  }
+  body.append(actions)
+  body.append(clEl('p', 'cl-flash-note', '点「认识了」会把这张标记为已掌握，不再出现在闪卡里；掌握状态保存在本机浏览器。'))
+}
+
+function renderFlashDone(body, lib) {
+  const box = clEl('div', 'cl-empty')
+  box.append(clEl('p', 'cl-empty-title', '全部词根词缀都掌握了！'))
+  box.append(clEl('p', '', `你已经掌握了词库里的 ${lib.morphemes.length} 个词根词缀。可以清空掌握记录重新复习，或去随堂小测检验一下。`))
+  const actions = clEl('div', 'cl-flash-actions')
+  actions.append(clBtn('wp-btn', '清空掌握记录，重新复习', { data: { clFlashReset: '' } }))
+  actions.append(clBtn('wp-btn wp-btn-primary', '去随堂小测', { data: { clGotoTab: 'quiz' } }))
+  box.append(actions)
+  body.replaceChildren(box)
+}
+
+function focusFlash(which) {
+  const sel = which === 'know' ? '[data-cl-flash-know]' : which === 'reset' ? '[data-cl-flash-reset]' : '[data-cl-flash-reveal]'
+  el.clFlashBody.querySelector(sel)?.focus({ preventScroll: true })
+}
+
+function flashAdvance(know) {
+  const c = state.classify
+  const f = c.flash
+  if (!f.order.length) return
+  const key = f.order[f.idx]
+  const label = morphemeLabelOf(key)
+  if (know) {
+    c.mastered.add(key)
+    saveMastered()
+    f.order.splice(f.idx, 1)
+    if (f.idx >= f.order.length) f.idx = 0
+  } else {
+    f.idx = (f.idx + 1) % f.order.length
+  }
+  f.revealed = false
+  renderFlashPanel()
+  if (f.order.length) focusFlash('reveal')
+  else focusFlash('reset')
+  announce(know ? `${label} 已标记为掌握` : '已跳过，看下一张')
+}
+
+function clearMastered() {
+  const c = state.classify
+  c.mastered = new Set()
+  saveMastered()
+  resetFlashDeck()
+  renderFlashPanel()
+  focusFlash('reveal')
+  toast('已清空掌握记录')
+  announce('已清空掌握记录，可以重新复习闪卡')
+}
+
+/* ---------- quiz ---------- */
+
+function shuffle(arr) {
+  const a = arr.slice()
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+function makeQuizQuestion(lib, lastKey) {
+  const pool = lib.morphemes.filter((m) => m.gloss && m.curated)
+  if (!pool.length) return null
+  const mode = Math.random() < 0.5 ? 'gloss' : 'form'
+  let answer = pool[Math.floor(Math.random() * pool.length)]
+  for (let i = 0; i < 20 && answer.key === lastKey; i++) answer = pool[Math.floor(Math.random() * pool.length)]
+  const sameRole = pool.filter((m) => m.key !== answer.key && m.role === answer.role)
+  const others = pool.filter((m) => m.key !== answer.key && m.role !== answer.role)
+  const dist = []
+  if (mode === 'gloss') {
+    const seen = new Set([answer.gloss])
+    for (const m of [...shuffle(sameRole), ...shuffle(others)]) {
+      if (seen.has(m.gloss)) continue
+      seen.add(m.gloss)
+      dist.push(m)
+      if (dist.length === 3) break
+    }
+    const options = shuffle([answer, ...dist]).map((m) => ({ key: m.key, text: m.gloss, role: m.role }))
+    return {
+      mode,
+      answerKey: answer.key,
+      prompt: `“${morphemeForm(answer)}”（${ROLE_LABEL[answer.role] || '词素'}）最接近下面哪个含义？`,
+      options,
+      answer,
+    }
+  }
+  const seen = new Set([answer.morpheme])
+  for (const m of [...shuffle(sameRole), ...shuffle(others)]) {
+    if (seen.has(m.morpheme)) continue
+    seen.add(m.morpheme)
+    dist.push(m)
+    if (dist.length === 3) break
+  }
+  const options = shuffle([answer, ...dist]).map((m) => ({ key: m.key, text: morphemeForm(m), role: m.role }))
+  return {
+    mode,
+    answerKey: answer.key,
+    prompt: `哪个词根/词缀表示「${answer.gloss}」？`,
+    options,
+    answer,
+  }
+}
+
+function renderQuizPanel() {
+  const c = state.classify
+  const body = el.clQuizBody
+  if (c.libError && !c.library) {
+    body.replaceChildren(clError(c.libError, '重新加载'))
+    return
+  }
+  const lib = c.library
+  if (!lib) {
+    body.replaceChildren(clLoading('正在加载词根词缀库…'))
+    return
+  }
+  const q = c.quiz
+  if (!q.current) q.current = makeQuizQuestion(lib, q.lastKey)
+  if (!q.current) {
+    body.replaceChildren(clEl('p', 'cl-empty-note', '词库里还没有可用于小测的词根词缀。'))
+    return
+  }
+  const cur = q.current
+  const frag = document.createDocumentFragment()
+  const top = clEl('div', 'cl-quiz-top')
+  const stats = q.stats
+  const rate = stats.answered ? Math.round((stats.correct / stats.answered) * 100) : 0
+  top.append(clEl('p', 'cl-count', `累计答对 ${stats.correct} / ${stats.answered} 题${stats.answered ? ` · 正确率 ${rate}%` : ''}`))
+  if (stats.answered) top.append(clBtn('wp-btn cl-quiz-reset', '重置统计', { data: { clQuizReset: '' } }))
+  frag.append(top)
+
+  const card = clEl('div', 'cl-quiz-card')
+  card.append(clEl('p', 'cl-quiz-prompt', cur.prompt))
+  const opts = clEl('div', 'cl-quiz-options')
+  const correctIndex = cur.options.findIndex((o) => o.key === cur.answerKey)
+  cur.options.forEach((opt, i) => {
+    let cls = 'cl-option'
+    if (q.answered) {
+      if (i === correctIndex) cls += ' is-correct'
+      else if (i === q.selected) cls += ' is-wrong'
+    }
+    const b = document.createElement('button')
+    b.type = 'button'
+    b.className = cls
+    b.dataset.clQuizAnswer = String(i)
+    b.disabled = q.answered
+    const mark = clEl('span', 'cl-option-mark', q.answered ? (i === correctIndex ? '✓' : i === q.selected ? '✗' : String.fromCharCode(65 + i)) : String.fromCharCode(65 + i))
+    mark.setAttribute('aria-hidden', 'true')
+    const text = clEl('span', 'cl-option-text', opt.text)
+    if (cur.mode === 'form') text.lang = 'en'
+    b.append(mark, text)
+    if (cur.mode === 'form') b.append(clEl('span', 'cl-option-hint', ROLE_LABEL[opt.role] || ''))
+    opts.append(b)
+  })
+  card.append(opts)
+
+  const fb = clEl('p', 'cl-quiz-feedback', q.answered ? quizFeedback(cur, q.selected) : '')
+  fb.setAttribute('role', 'status')
+  fb.setAttribute('aria-live', 'polite')
+  if (q.answered) {
+    fb.classList.add(q.selected === correctIndex ? 'is-correct' : 'is-wrong')
+    const actions = clEl('div', 'cl-quiz-actions')
+    actions.append(clBtn('wp-btn wp-btn-primary', '下一题', { data: { clQuizNext: '' } }))
+    card.append(fb, actions)
+  } else {
+    card.append(fb)
+  }
+  frag.append(card)
+  frag.append(clEl('p', 'cl-flash-note', '题目从词根词缀库随机抽取，四个选项中只有一个正确答案；答对答错都会显示解析，累计正确率保存在本机浏览器。'))
+  body.replaceChildren(frag)
+}
+
+function quizFeedback(cur, selected) {
+  const a = cur.answer
+  const ok = cur.options[selected]?.key === cur.answerKey
+  const ex = a.examples?.length ? `，如 ${a.examples.slice(0, 3).join('、')}` : ''
+  const meaning = `${morphemeForm(a)} 表示「${a.gloss}」${ex}`
+  return ok ? `答对了！${meaning}。` : `答错了。正确答案是 ${meaning}。`
+}
+
+function answerQuiz(index) {
+  const q = state.classify.quiz
+  const cur = q.current
+  if (!cur || q.answered) return
+  const opt = cur.options[index]
+  if (!opt) return
+  const correct = opt.key === cur.answerKey
+  q.selected = index
+  q.answered = true
+  q.lastKey = cur.answerKey
+  q.stats.answered += 1
+  if (correct) q.stats.correct += 1
+  saveQuizStats()
+  renderQuizPanel()
+  el.clQuizBody.querySelector('[data-cl-quiz-next]')?.focus({ preventScroll: true })
+}
+
+function nextQuiz() {
+  const c = state.classify
+  const q = c.quiz
+  if (!q.current || !q.answered || !c.library) return
+  q.current = makeQuizQuestion(c.library, q.lastKey)
+  q.selected = -1
+  q.answered = false
+  renderQuizPanel()
+  el.clQuizBody.querySelector('[data-cl-quiz-answer="0"]')?.focus({ preventScroll: true })
+}
+
+function resetQuizStats() {
+  const q = state.classify.quiz
+  q.stats = { answered: 0, correct: 0 }
+  saveQuizStats()
+  renderQuizPanel()
+  el.clQuizBody.querySelector('[data-cl-quiz-answer="0"]')?.focus({ preventScroll: true })
+  toast('小测统计已重置')
+}
+
+/* ---------- classification actions ---------- */
+
+function morphemeLabelOf(key) {
+  const c = state.classify
+  const m = c.library?.morphemes?.find((x) => x.key === key) || c.data?.groups?.find((g) => g.key === key)
+  return m ? morphemeForm(m) : key
+}
+
+function refocusMaster(key) {
+  const scope = state.classify.tab === 'article' ? el.clArticleBody : el.clLibBody
+  const b = [...scope.querySelectorAll('[data-cl-master]')].find((x) => x.dataset.clMaster === key)
+  b?.focus({ preventScroll: true })
+}
+
+function toggleMastered(key) {
+  const c = state.classify
+  const on = !c.mastered.has(key)
+  if (on) c.mastered.add(key)
+  else c.mastered.delete(key)
+  saveMastered()
+  resetFlashDeck()
+  const label = morphemeLabelOf(key)
+  if (c.tab === 'article') {
+    renderArticlePanel()
+    refocusMaster(key)
+  } else if (c.tab === 'library') {
+    renderLibraryList()
+    refocusMaster(key)
+  } else if (c.tab === 'flash') {
+    renderFlashPanel()
+  }
+  toast(on ? `已掌握 ${label}` : `已取消掌握 ${label}`)
+  announce(on ? `${label} 已标记为掌握` : `${label} 已取消掌握`)
+}
+
+async function toggleClassifyVocab(word) {
+  const c = state.classify
+  const key = word.toLowerCase()
+  const saved = state.vocab.find((v) => v.word.toLowerCase() === key)
+  try {
+    if (saved) {
+      const res = await fetch('/api/vocab?word=' + encodeURIComponent(key), { method: 'DELETE' })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || '移出失败')
+      state.vocab = state.vocab.filter((v) => v.word.toLowerCase() !== key)
+      toast(`已把 ${word} 移出生词本`)
+      announce(`${word} 已移出生词本`)
+    } else {
+      const rec = c.data?.words?.[word]
+      const doc = state.doc
+      const lineIdx = rec?.lines?.[0]
+      const sentence = Number.isInteger(lineIdx) && state.en[lineIdx] ? state.en[lineIdx] : ''
+      const payload = {
+        word,
+        meaning: rec?.meaning || '',
+        context: { sentence, title: state.titleEn || doc?.title || '', url: doc?.finalUrl || doc?.url || '' },
+      }
+      const res = await fetch('/api/vocab', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+      const j = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(j.error || '加入失败')
+      state.vocab = [j.entry, ...state.vocab.filter((v) => v.word.toLowerCase() !== key)]
+      toast(`已把 ${word} 加入生词本`)
+      announce(`${word} 已加入生词本`)
+    }
+    renderVocab()
+    if (state.word && state.word.key === key) {
+      state.word.saved = state.vocab.some((v) => v.word.toLowerCase() === key)
+      renderWordCard()
+    }
+    renderClassifyPanel()
+    if (c.tab === 'article') {
+      const b = [...el.clArticleBody.querySelectorAll('[data-cl-add]')].find((x) => x.dataset.clAdd === word)
+      b?.focus({ preventScroll: true })
+    }
+  } catch (err) {
+    toast(err.message || '操作失败')
+  }
+}
+
+function locateLine(index) {
+  const li = state.lineEls[index]
+  if (!li) return
+  if (el.classifyDialog.open) el.classifyDialog.close()
+  state.lineEls.forEach((x) => x.classList.remove('is-located'))
+  li.classList.add('is-located')
+  li.tabIndex = -1
+  const n = index + 1
+  requestAnimationFrame(() => {
+    li.scrollIntoView({ block: 'center', behavior: reduceMotion.matches ? 'auto' : 'smooth' })
+    li.focus({ preventScroll: true })
+  })
+  announce(`已定位到译文第 ${n} 行`)
+}
+
+async function onClassifyClick(e) {
+  const t = e.target
+  if (!(t instanceof Element)) return
+  if (t.closest('[data-cl-retry]')) {
+    if (state.classify.tab === 'article') loadClassify()
+    else ensureLibrary(true)
+    return
+  }
+  const goto = t.closest('[data-cl-goto-tab]')
+  if (goto) {
+    selectClassifyTab(goto.dataset.clGotoTab, { focus: true, scroll: true })
+    return
+  }
+  const roleBtn = t.closest('[data-cl-role]')
+  if (roleBtn) {
+    state.classify.roleFilter = roleBtn.dataset.clRole
+    el.clArticleBody.querySelectorAll('[data-cl-role]').forEach((b) => {
+      b.setAttribute('aria-pressed', String(b.dataset.clRole === state.classify.roleFilter))
+    })
+    renderArticleGroups()
+    return
+  }
+  const libRoleBtn = t.closest('[data-cl-lib-role]')
+  if (libRoleBtn) {
+    state.classify.libRole = libRoleBtn.dataset.clLibRole
+    updateLibFilterButtons()
+    renderLibraryList()
+    return
+  }
+  const speak = t.closest('[data-cl-speak]')
+  if (speak) {
+    speakWord(speak.dataset.clSpeak)
+    return
+  }
+  const add = t.closest('[data-cl-add]')
+  if (add) {
+    await toggleClassifyVocab(add.dataset.clAdd)
+    return
+  }
+  const locate = t.closest('[data-cl-locate]')
+  if (locate) {
+    locateLine(Number(locate.dataset.clLocate))
+    return
+  }
+  const master = t.closest('[data-cl-master]')
+  if (master) {
+    toggleMastered(master.dataset.clMaster)
+    return
+  }
+  if (t.closest('[data-cl-flash-reveal]')) {
+    state.classify.flash.revealed = true
+    renderFlashPanel()
+    focusFlash('know')
+    return
+  }
+  if (t.closest('[data-cl-flash-skip]')) {
+    flashAdvance(false)
+    return
+  }
+  if (t.closest('[data-cl-flash-know]')) {
+    flashAdvance(true)
+    return
+  }
+  if (t.closest('[data-cl-flash-reset]')) {
+    clearMastered()
+    return
+  }
+  const ans = t.closest('[data-cl-quiz-answer]')
+  if (ans) {
+    answerQuiz(Number(ans.dataset.clQuizAnswer))
+    return
+  }
+  if (t.closest('[data-cl-quiz-next]')) {
+    nextQuiz()
+    return
+  }
+  if (t.closest('[data-cl-quiz-reset]')) {
+    resetQuizStats()
+  }
+}
+
+/* ---------- playback ---------- */
+
+async function playFrom(start) {
+  if (!state.doc) return
+  stopExampleAudio()
+  const token = ++state.playToken
+  state.playing = true
+  updatePlayUI()
+  announce('开始朗读')
+  let played = false
+  let stoppedAt = -1
+
+  for (let i = start; i < state.doc.lines.length; i++) {
+    if (token !== state.playToken) return
+    let text = state.en[i]
+    if (!text && state.doc.lang === 'zh' && state.translate.next >= 0 && !state.translate.paused && !state.translate.failed) {
+      // Reading reached the end of what is translated: fetch the next batch and wait for this line.
+      setStatus(`正在翻译第 ${i + 1} 行起的内容…`)
+      await waitForLine(i, token)
+      if (token !== state.playToken) return
+      text = state.en[i]
+    }
+    if (!text) {
+      stoppedAt = i
+      break
+    }
+
+    played = true
+    setActive(i)
+    setPlayStatus(i)
+
+    let url
+    try {
+      url = await getAudioUrl(text)
+    } catch (e) {
+      if (token !== state.playToken) return
+      toast(e.message)
+      break
+    }
+    if (token !== state.playToken) return
+
+    prefetch(i + 1)
+    prefetch(i + 2)
+
+    audio.src = url
+    try {
+      await audio.play()
+    } catch {
+      if (token !== state.playToken) return
+      toast('浏览器阻止了自动播放，请再点一次「一键阅读」')
+      break
+    }
+    await waitEnded()
+  }
+
+  if (token !== state.playToken) return
+  state.playing = false
+  setActive(-1)
+  updatePlayUI()
+  if (played && stoppedAt >= 0) {
+    setStatus(`朗读暂停：第 ${stoppedAt + 1} 行起还没翻译`)
+    announce('朗读暂停，后面的内容还没翻译')
+  } else if (played) {
+    setStatus(`已读完 ${state.doc.lines.length} 行`)
+    announce('朗读完成')
+  } else {
+    setStatus('还没有可朗读的英文内容')
+  }
+}
+
+// Playback caught up with the translation: start (or join) the next batch and wait until line i is
+// ready. Resolves true when it is, false when no more translation is coming.
+async function waitForLine(i, token) {
+  const t = state.translate
+  for (let round = 0; round < 50; round++) {
+    if (token !== state.playToken) return false
+    if (state.en[i]) return true
+    if (t.paused || t.failed || t.next < 0) return false
+    if (!t.inFlight) {
+      translateNext()
+      if (!t.inFlight) return false
+    }
+    await new Promise((resolve) => t.waiters.push(resolve))
+    if (state.en[i]) return true
+    if (!t.inFlight) return false
+  }
+  return false
+}
+
+function stopPlayback(announceStop = true) {
+  if (!state.playing) return
+  state.playing = false
+  state.playToken++
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+  const r = endWaiter
+  endWaiter = null
+  r?.()
+  setActive(-1)
+  updatePlayUI()
+  if (state.doc) {
+    setStatus(state.reading ? '正在翻译…' : `${state.doc.lines.length} 行 · 已停止朗读`)
+  }
+  if (announceStop) announce('已停止朗读')
+}
+
+function waitEnded() {
+  return new Promise((resolve) => {
+    endWaiter = resolve
+  })
+}
+
+function setActive(i) {
+  state.playIndex = i
+  state.lineEls.forEach((li, k) => li.classList.toggle('is-active', k === i))
+  if (i < 0) return
+  const li = state.lineEls[i]
+  if (!li) return
+  const rect = li.getBoundingClientRect()
+  if (rect.top < 140 || rect.bottom > window.innerHeight - 40) {
+    li.scrollIntoView({ block: 'center', behavior: reduceMotion.matches ? 'auto' : 'smooth' })
+  }
+}
+
+function setPlayStatus(i) {
+  const voiceName = el.voice.selectedOptions[0]?.textContent.split(' · ')[0] || ''
+  setStatus(`正在朗读 ${String(i + 1).padStart(2, '0')} / ${state.doc.lines.length} · ${voiceName}`)
+}
+
+function updatePlayUI() {
+  el.play.classList.toggle('is-playing', state.playing)
+  el.playLabel.textContent = state.playing ? '停止阅读' : '一键阅读'
+}
+
+function prefetch(i) {
+  if (!state.doc || i >= state.doc.lines.length) return
+  const text = state.en[i]
+  if (text) getAudioUrl(text).catch(() => {})
+}
+
+function getAudioUrl(text) {
+  const key = state.voice + '\u0000' + text
+  let promise = state.audioUrls.get(key)
+  if (!promise) {
+    promise = (async () => {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text, voice: state.voice }),
+      })
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({}))
+        throw new Error(j.error || `语音合成失败（HTTP ${res.status}）`)
+      }
+      const blob = await res.blob()
+      return URL.createObjectURL(blob)
+    })()
+    promise.catch(() => state.audioUrls.delete(key))
+    state.audioUrls.set(key, promise)
+  }
+  return promise
+}
+
+function clearAudioUrls() {
+  for (const promise of state.audioUrls.values()) {
+    promise.then((url) => URL.revokeObjectURL(url)).catch(() => {})
+  }
+  state.audioUrls.clear()
+}
+
+/* ---------- status, toast, theme ---------- */
+
+function setStatus(text) {
+  el.status.textContent = text
+}
+
+let toastTimer = null
+function toast(message) {
+  el.toast.textContent = message
+  el.toast.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => {
+    el.toast.hidden = true
+  }, 4500)
+}
+
+let liveTimer = null
+function announce(text) {
+  clearTimeout(liveTimer)
+  liveTimer = setTimeout(() => {
+    el.live.textContent = text
+  }, 40)
+}
+
+function setupTheme() {
+  const media = matchMedia('(prefers-color-scheme: dark)')
+  const isDark = () => {
+    const t = document.documentElement.dataset.theme
+    return t ? t === 'dark' : media.matches
+  }
+  const update = () => {
+    const dark = isDark()
+    el.themeToggle.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式')
+    el.themeToggle.setAttribute('aria-pressed', String(dark))
+  }
+  el.themeToggle.addEventListener('click', () => {
+    const next = isDark() ? 'light' : 'dark'
+    document.documentElement.dataset.theme = next
+    try {
+      localStorage.setItem('shiye-theme', next)
+    } catch {}
+    update()
+  })
+  media.addEventListener('change', update)
+  update()
+}

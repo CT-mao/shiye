@@ -1,0 +1,65 @@
+# 拾页 Shiyé
+
+把任意中英文网页变成**逐行中英对照**的阅读页，然后**一键用英文朗读**；点一下不认识的单词，就能**查词、加入生词本、生成例句**，还能按**词根词缀分类学习**。全部离线：离线词典（14,617 词 / 31,284 例句 / 37,162 短语）、词根词缀库（cigen 375 个词素）、打包在应用里的 TTS 引擎（mesm-tts：Heart v3 + 9 个 Phonon 音色）。
+
+仓库包含两个端，共用同一套前端（`reader/public/app.js`）：
+
+| 目录 | 内容 |
+| --- | --- |
+| [`reader/`](reader/README.md) | 桌面版：Node 服务（`server.mjs`）+ 浏览器页面。输入链接 → 抓正文（webxtract）→ 逐行翻成英文（Ollama `maternion/hy-mt2:1.8b` 或任意 OpenAI 兼容接口）→ 边翻边显示 → 朗读 → 查词 / 生词本 / 例句 / 收藏 / 词根词缀分类。 |
+| [`app/`](app/README.md) | 手机 App（Capacitor 9）：Android / iOS。复用同一套页面，`/api/*` 由进程内 `local-api.js` 处理，数据存 SQLite；**分批懒翻译**（每次 10 行，滚到底部自动续翻，可停止并从断点继续）；Android 额外带 **NeuTTS Mini 1** 原生神经语音（`app/native/`，Amelia / Oscar / Wei / Mei / Hao 五个音色）。仅自用，不追求上架。 |
+| [`mesm-tts/`](mesm-tts/README-DEPLOY.md) | 本地 TTS 引擎与音色包（[mesmertech/mesm-tts](https://huggingface.co/mesmertech/mesm-tts) 的 `web/` 整包，约 71 MB，**不进仓库**，用 `node mesm-tts/fetch-web.mjs` 下载）。 |
+| `.github/workflows/` | `ios-ipa.yml`：在 macOS runner 上构建未签名 IPA（Artifact `shiye-unsigned-ipa`，自行用 Sideloadly / AltStore 重签）。 |
+
+## 快速开始（桌面版）
+
+需要 Node 22+、本机 [Ollama](https://ollama.com/)（或任意 OpenAI 兼容接口）。
+
+```bash
+npm ci                                  # 安装根依赖（webxtract）
+node mesm-tts/fetch-web.mjs             # 下载 TTS 引擎与音色包（约 71 MB，进 mesm-tts/web/ 与 voices.json）
+ollama pull maternion/hy-mt2:1.8b       # 翻译模型（默认；可选更大模型）
+ollama pull qwen3.5                     # 例句模型（可选）
+cp reader/data/settings.example.json reader/data/settings.json   # 可选：改模型来源（Ollama / OpenAI 兼容）
+node reader/server.mjs --port 8081      # 打开 http://localhost:8081/
+```
+
+`reader/data/settings.json`（含 API Key）、生词本、收藏、历史与 `reader/cache/` 都是本机数据，已在 `.gitignore` 中排除。翻译、查词与例句回退也可以直接在页面右上角「模型设置」里切换。
+
+## 手机 App
+
+```bash
+cd app
+npm ci
+npm run build            # 产出 dist/（esbuild 打包 + 词典 + 词根 + TTS 引擎，约 72 MB）
+npm run test:api         # 95 项：进程内本地 API
+npm run test:browser     # 58 项：headless Chrome 跑真实 dist/
+```
+
+- **Android**（Windows / macOS / Linux，需要 JDK 21 + Android SDK 37）：`npm run apk` → `app/out/shiye-0.1.0-debug.apk`；真机自动化冒烟 `npm run test:device`（需 `adb` 与一台连接线、已安装 App 的 Android 手机，测试前快照并还原手机数据）。
+- **iOS**：不能在 Windows 上编译。推送或手动触发 Actions 的 **iOS unsigned IPA**，下载 Artifact 后自行签名安装；或在 macOS 上 `npm run ios:sync && npm run ios:prepare` 后用 Xcode 构建。
+- **NeuTTS 原生语音（Android）**：`libneutts.so` / `libneuttsjni.so` 与 75 MB 的 GGUF 模型不进仓库，由 [CT-mao/shiye-neutts-android](https://github.com/CT-mao/shiye-neutts-android) 的 Actions 构建（NDK 29，遥测关闭）；放置位置与构建说明见 [`app/native/README.md`](app/native/README.md)。iOS 与桌面版不需要它们。
+- 手机翻译走电脑上的 Ollama（USB：`adb reverse tcp:11434 tcp:11434`）或 OpenAI 兼容接口；App 内不含翻译模型。
+
+## 测试
+
+| 命令 | 范围 | 项数 |
+| --- | --- | --- |
+| `node reader/test-server.mjs` | 桌面服务：抓取、翻译流、懒翻译、词典、词根、TTS、设置 | 191 |
+| `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 162 |
+| `npm --prefix app run test:api` | App 进程内本地 API（Node） | 95 |
+| `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程 | 58 |
+| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成 | 58 |
+
+各套件会自己起所需端口（9460–9467 等）；设备测试会重启 App，测试期间不要操作手机。
+
+## 许可与署名
+
+第三方内容保留各自许可，详见 [`app/README.md`](app/README.md)、[`reader/README.md`](reader/README.md) 与 [`app/native/README.md`](app/native/README.md)：
+
+- 离线词典：[KyleBing/english-vocabulary](https://github.com/KyleBing/english-vocabulary)（BSD-3-Clause）
+- 词根词缀：[CT-mao/cigen](https://github.com/CT-mao/cigen)（MIT）
+- 正文抽取：[webxtract](https://github.com/taehnkim/webxtract)（MIT）
+- TTS 引擎与音色：[mesmertech/mesm-tts](https://huggingface.co/mesmertech/mesm-tts)（见其模型卡与 `mesm-tts/web/` 内许可）；eSpeak NG（GPL-3.0-or-later）/ phonemizer（Apache-2.0）
+- NeuTTS Mini 1（仅 Android）：[neuphonic/neutts-mini-1](https://huggingface.co/neuphonic/neutts-mini-1)，NeuTTS Open License 1.1（随 APK 附带 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `licenses/`；遥测已关闭）
+- 框架：Capacitor（MIT）、@capacitor-community/sqlite（MIT）

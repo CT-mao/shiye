@@ -1,0 +1,151 @@
+# 拾页 Shiyé · 手机 App（Android / iOS）
+
+把网页版「拾页」（`../reader`）装进手机：输入链接 → 抓取正文 → 翻成英文（**每次只翻 10 行，滚动到已翻部分末尾时自动续翻下一批**，可随时停止并从断点继续）→ 逐行中英对照 → 朗读英文 → 查词 / 例句 / 生词本 / 收藏 → 词根词缀分类学习。**仅自用**，不追求上架、签名与公证。左上角书页图标 / 「拾页 Shiyé」打开阅读历史；设置里分「模型设置」「学习难度」两个标签页。
+
+规划、架构、数据模型与里程碑见 [PLAN.md](PLAN.md)。
+
+```
+app/
+├─ src/                  App 运行时（桥接 + 进程内本地 API + 核心逻辑）
+│  ├─ main.js            entry → bridge.js → boot() → reader/public/app.js（原样复用）
+│  ├─ bridge.js          window.fetch('/api/*') → local-api.js
+│  ├─ local-api.js       与 reader/server.mjs 同路由、同错误码、同 NDJSON 事件
+│  ├─ boot.js            打开 SQLite（真机）/ 内存（网页、测试），加载词典、词根、音色
+│  ├─ platform.js        CapacitorHttp（原生）或 fetch（网页）
+│  ├─ storage.js         MemoryStorage（测试用）
+│  ├─ storage-sqlite.js  SqliteStorage（@capacitor-community/sqlite）
+│  ├─ assets.js          打包资源定位 / 加载
+│  ├─ core/              从 reader/lib 移植的浏览器版：settings translate words text extract dict roots read config tts
+│  └─ tts/               worker.js（静态 module worker，不打包）+ espeak.mjs（离线 eSpeak）
+├─ vendor/               phonemizer-1.2.1.js（离线 eSpeak NG，见 vendor/README.md）
+├─ scripts/
+│  ├─ build.mjs          产出 dist/（esbuild 打包、页面、数据、TTS、NOTICE）
+│  ├─ android-build.mjs  gradlew 封装（自动补 JAVA_HOME / ANDROID_HOME、加镜像 init 脚本）
+│  ├─ make-icons.mjs     用页面里的品牌图标（index.html 的 .brand-mark）生成 Android 启动图标 / iOS AppIcon
+│  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
+├─ test-local-api.mjs    Node 测试：本地 API（95 项；桌面服务在线时逐字段比对）
+├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（58 项）
+├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（54 项；开测前快照、结束后还原手机数据）
+├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
+├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
+└─ ios/                  cap add ios 生成的工程（Info.plist 与 AppIcon 已备好；SPM 链接需在 macOS 上 cap sync）
+```
+
+## 前置环境
+
+| 用途 | 需要 |
+|---|---|
+| 构建 / 测试 | Node 22+（实测 v24.22.2）、Chrome（headless 测试与图标脚本，可用 `CHROME` 环境变量指定） |
+| Android | JDK 21（`JAVA_HOME`；脚本会兜底 `C:\Program Files\Microsoft\jdk-21.0.9.10-hotspot`）、Android SDK `ANDROID_HOME`（platforms;android-37.0、build-tools;37.0.0） |
+| 翻译 / 例句 | 电脑上的 Ollama（`maternion/hy-mt2:1.8b`，可选 `qwen3.5:latest`），或任意 OpenAI 兼容接口 |
+| iOS | macOS + Xcode（或 GitHub Actions，见下） |
+
+```powershell
+cd app
+npm install          # 已装好可跳过
+npm run build        # 产出 dist/（约 0.3 s）
+npm run test:api     # 95 项
+npm run test:browser # 58 项（需 Ollama 在线；否则会跳过相关用例）
+```
+
+## Android：构建 APK
+
+```powershell
+cd app
+npm run apk          # build → cap sync android → gradlew assembleDebug
+# 等价于：node scripts/build.mjs && npx cap sync android && node scripts/android-build.mjs assembleDebug
+```
+
+产物：`app/android/app/build/outputs/apk/debug/app-debug.apk`（调试签名，约 70 MB；副本在 `app/out/shiye-0.1.0-debug.apk`）。
+
+装到手机：`adb install -r app/android/app/build/outputs/apk/debug/app-debug.apk`，或把 APK 传到手机直接点开安装（需允许「安装未知来源应用」）。包名 `com.shiye.reader`，应用名「拾页 Shiyé」，minSdk 26（Android 8+），支持 arm64-v8a / armeabi-v7a / x86 / x86_64。
+
+### 真机（USB）
+
+```powershell
+adb devices                                   # 确认手机已授权 USB 调试
+adb install -r android\app\build\outputs\apk\debug\app-debug.apk
+adb reverse tcp:11434 tcp:11434               # 手机里的 127.0.0.1:11434 → 电脑上的 Ollama（USB 线连接时有效）
+adb shell am start -n com.shiye.reader/.MainActivity
+```
+
+`adb reverse` 在拔线 / 重连后失效，重新执行即可；不想用 USB 时按下面「真机连电脑上的 Ollama」填局域网地址。
+
+### 真机 / 模拟器自动化冒烟（`npm run test:device`）
+
+```powershell
+adb reverse tcp:11434 tcp:11434               # 脚本也会自己再设一次
+npm run test:device                           # 可选：-- --serial=<设备序列号> --no-restart
+```
+
+脚本（`test-device.mjs`）在电脑上起测试文章（9467，经 `adb reverse` 给手机；除短文章 `/` 外另有 17 行的 `/lazy` 与 `/stop` 两篇长文章），用 Chrome DevTools Protocol 驱动已安装的 App：启动与桥接、离线词典 / 词根、设置弹窗测试连接与保存、学习难度两个标签页（选「初中」保存、回显、重启后保留、切回「不限」）、原生网络栈抓取 + 翻译流、**分批懒翻译**（首批只翻 10 行并停在「继续翻译 · 剩 7 行」、滚到哨兵行后自动续翻直到 `17 行 · 翻译完成`、翻译途中停止后点哨兵行从断点继续）、阅读历史（品牌按钮打开、当前文章第一、点当前条目保持页面）、手机单行朗读栏（播放与音色同一行、滚动后仍约 55px）、单词卡（词典释义、例句、词根、头部 × 在正文滚动后位置不变、点空白关闭）、生词本、收藏、分类、TTS（heart 与 wren 各合成一段 WAV）、真实朗读（高亮、跳过未翻译的中文作者行、停止）、强制停止后重启验证 SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、控制台无错误。截图在 `out/device/`。多台设备时用 `--serial=` 或环境变量 `ANDROID_SERIAL` 指定；真机优先于模拟器。
+
+脚本会先清空手机上的生词本与收藏来保证断言稳定，所以**开测前先快照**这些数据（生词本、收藏、学习难度、Ollama 地址、历史条数），结束时原样写回并删掉所有测试文章（`http://127.0.0.1:9467/…`）的历史记录；测试运行期间不要操作手机（按 HOME / 点屏幕会打断断言）。
+
+已验证：Pixel 8（Android 14，WebView 158）54 项全部通过；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测。
+
+### 模拟器
+
+```powershell
+D:\devTools\AndroidSDK\emulator\emulator.exe -avd ShiyePhone   # 或 MyAndroid
+adb install -r android\app\build\outputs\apk\debug\app-debug.apk
+adb reverse tcp:11434 tcp:11434
+adb shell am start -n com.shiye.reader/.MainActivity
+```
+
+### 真机连电脑上的 Ollama
+
+1. 电脑上让 Ollama 监听局域网：`setx OLLAMA_HOST 0.0.0.0`（或 `$env:OLLAMA_HOST='0.0.0.0'`）后重启 Ollama；防火墙放行 11434 端口。
+2. App 右上角「模型设置」→ 本地 Ollama → 地址填 `http://<电脑局域网IP>:11434` →「测试连接」→「保存设置」。
+3. 不想开电脑：在设置里切到「OpenAI 兼容」，填 Base URL / API Key / 模型名（Key 只存本机）。
+
+### 对 android/ 工程做的改动（`cap add android` 重新生成后需恢复）
+
+| 文件 | 改动 | 原因 |
+|---|---|---|
+| `gradle/wrapper/gradle-wrapper.properties` | `distributionUrl` 用 `-bin` 包；`networkTimeout=60000` | 体积小、网络慢时不易超时 |
+| `gradle/mirrors.init.gradle`（新增） | aliyun 的 google / public 镜像，`android-build.mjs` 以 `-I` 传入 | `dl.google.com` 在部分网络下超时 |
+| `gradle.properties` | `android.overridePathCheck=true` | 项目路径 `D:\html解析` 含非 ASCII 字符 |
+| `app/src/main/AndroidManifest.xml` | `<application android:usesCleartextTraffic="true">` | 允许 HTTP 抓网页、连局域网 Ollama（`network_security_config.xml` 由 `server.cleartext: true` 生成，也允许明文） |
+| `app/src/main/res/mipmap-*`、`values/ic_launcher_background.xml` | 启动图标（`node scripts/make-icons.mjs`）：暖陶土渐变底 `#e07a3a → #d66534 → #c44e2f` + 白书页；自适应图标含 `<monochrome>` 层 | 换成拾页的书页图标，且与页面 `.brand-mark`、`favicon.svg` 同色；取旧砖红与高亮橙之间的中间调，明暗主题下都不突兀；单色层避免启动器「主题图标」把它染黑 |
+
+Gradle 9.8.2 发行包若下载失败，可手动下载 `https://services.gradle.org/distributions/gradle-9.8.2-bin.zip`（sha256 `21bd5da2de49b642904077f38c0efdc7778e92b3ed0889392dca61b97e389607`）解压到 `%USERPROFILE%\.gradle\wrapper\dists\gradle-9.8.2-bin\8wepis63pzuhrlfaiy04bagwu\`，并在同目录建一个空文件 `gradle-9.8.2-bin.zip.ok`。
+
+## iOS：构建 IPA（不能在 Windows 上编译）
+
+```bash
+cd app
+npm ci && npm run build
+npx cap add ios --packagemanager SPM     # 只需一次（仓库里的 ios/ 已生成，若不存在会重建）
+npx cap sync ios
+node scripts/ios-prepare.mjs             # Info.plist（ATS 例外 + 局域网用途说明）+ AppIcon（也可单独 node scripts/make-icons.mjs）
+cd ios/App
+xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
+  -destination 'generic/platform=iOS' -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+zip -qry shiye-unsigned.ipa Payload
+```
+
+`ios/` 工程用 Swift Package Manager（不需要 CocoaPods）。`Info.plist` 由 `ios-prepare.mjs` 写入两项：
+
+- `NSAppTransportSecurity` → `NSAllowsArbitraryLoads = true`：抓 HTTP 网页、连局域网 Ollama。
+- `NSLocalNetworkUsageDescription`：iOS 14+ 访问局域网设备时的授权提示（「用于连接同一 Wi‑Fi 下的 Ollama 翻译服务」）。
+
+> Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
+
+CI 方案：`.github/workflows/ios-ipa.yml`（`macos-latest`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时产未签名 IPA 工件 `shiye-unsigned-ipa`。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。
+
+## 已知限制
+
+- **iOS 未签名**：只能经重签工具安装；本机（Windows）无法编译，需 macOS 或 CI。
+- **`heart` 的 v2 模型未打包**（`v2f_lite` / `v2f` / `v2g`）：请求返回 400；可用音色是 `heart`（v3）和 9 个 Phonon 音色，界面里不出现不可用音色。
+- **分类进度与主题不在 SQLite**：`app.js` 直接读写 `localStorage`，清除应用数据会丢；生词本、收藏、设置、阅读历史、译文缓存都在 SQLite，不受影响。
+- **阅读历史最多 100 条**：同一链接只留一条并移到最前；清空历史不会删译文缓存，反之亦然。
+- **SQLite 初始化失败会回退内存存储**（控制台 `[boot] SQLite 初始化失败`），界面照常但重启不保留数据。
+- **真机连 Ollama 需要手动填局域网地址**（不做局域网自动发现）。
+- 译文缓存不设上限。
+
+## 许可与署名
+
+打包内容与第三方许可见 `dist/NOTICE.txt`（构建时生成）与 `vendor/README.md`：离线词典 KyleBing/english-vocabulary（BSD-3-Clause）、cigen（MIT）、webxtract（MIT）、mesm-tts 引擎、phonemizer（Apache-2.0）/ eSpeak NG（GPL-3.0-or-later）、Capacitor 与 @capacitor-community/sqlite（MIT）。

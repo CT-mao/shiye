@@ -1,0 +1,19 @@
+// Repository mirrors for the Android build (dl.google.com / repo.maven.apache.org are slow or unreachable
+// on some networks). scripts/android-build.mjs passes this file with `-I`, so the build works without
+// editing the generated project or anything under node_modules.
+// The mirrors are *added first*; the project's own google() / mavenCentral() entries stay as fallbacks.
+def mirrors = [
+    'https://maven.aliyun.com/repository/google',
+    'https://maven.aliyun.com/repository/public',
+]
+
+def addMirrors = { org.gradle.api.artifacts.dsl.RepositoryHandler repos ->
+    mirrors.each { u -> repos.maven { url = u } }
+}
+
+allprojects { p ->
+    // buildscript classpath (AGP, google-services) — including the sqlite plugin's own buildscript block
+    addMirrors(p.buildscript.repositories)
+    // project dependencies (androidx, room, sqlcipher, …)
+    addMirrors(p.repositories)
+}

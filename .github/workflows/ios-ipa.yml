@@ -1,0 +1,87 @@
+# Build an unsigned iOS IPA for 拾页 Shiyé on a macOS runner (no Apple Developer account needed).
+#   GitHub → Actions → "iOS unsigned IPA" → Run workflow, or push touching app/.
+# Download the artifact `shiye-unsigned-ipa`, unzip, then re-sign for your own device with
+# Sideloadly / AltStore / a developer certificate (free Apple IDs expire after 7 days).
+#
+# The repository is expected to have `app/` and `reader/` at its root (the same layout as D:\html解析).
+name: iOS unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'app/**'
+      - 'reader/public/**'
+      - 'reader/data/ev/dict.json'
+      - 'reader/data/cigen/roots_affixes.json'
+      - 'mesm-tts/fetch-web.mjs'
+      - 'mesm-tts/web-files.json'
+      - 'package-lock.json'
+      - '.github/workflows/ios-ipa.yml'
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install root dependencies (webxtract: used by reader/ and by the app bundle)
+        run: npm ci
+
+      - name: Download the mesm-tts web bundle (TTS engines + 10 voices, ~71 MB)
+        run: node mesm-tts/fetch-web.mjs
+
+      - name: Install app dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Build web assets (dist/)
+        working-directory: app
+        run: npm run build
+
+      - name: Add iOS project (Swift Package Manager) and sync
+        working-directory: app
+        run: |
+          if [ ! -d ios ]; then npx cap add ios --packagemanager SPM; fi
+          npx cap sync ios
+
+      - name: Prepare the iOS project (Info.plist: ATS + local network, AppIcon)
+        working-directory: app
+        run: node scripts/ios-prepare.mjs
+
+      - name: Build (unsigned)
+        working-directory: app/ios/App
+        run: |
+          set -o pipefail
+          COMMON="-project App.xcodeproj -configuration Release -sdk iphoneos -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY= build"
+          # The SPM template has no shared scheme: xcodebuild's auto-created "App" scheme is the normal path,
+          # a plain target build is the fallback.
+          xcodebuild -scheme App -destination 'generic/platform=iOS' $COMMON 2>&1 | tee xcodebuild.log | tail -n 60 || \
+          xcodebuild -target App $COMMON 2>&1 | tee -a xcodebuild.log | tail -n 60
+
+      - name: Package IPA
+        working-directory: app/ios/App
+        run: |
+          APP=build/Build/Products/Release-iphoneos/App.app
+          test -d "$APP" || { echo "no App.app in $APP"; ls -R build/Build/Products 2>/dev/null | head -n 40; exit 1; }
+          rm -rf Payload shiye-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry shiye-unsigned.ipa Payload
+          ls -lh shiye-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shiye-unsigned-ipa
+          path: app/ios/App/shiye-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Xcode log on failure
+        if: failure()
+        working-directory: app/ios/App
+        run: tail -n 200 xcodebuild.log || true

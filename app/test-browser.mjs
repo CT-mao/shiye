@@ -1,0 +1,597 @@
+// Browser end-to-end test of the built app (app/dist) in an isolated headless Chrome — the same bundle the
+// Android / iOS WebView loads, driven through the bridge -> local API. (Storage is the in-memory fallback here;
+// SQLite is exercised on the emulator.)
+//   node test-browser.mjs            (run `npm run build` first)
+// Covers: boot + config, offline dictionary/roots through the bridge, Ollama address setting + test + save,
+// article fetch/extract/translate stream, word card (dictionary, examples, roots), vocabulary book, favourites,
+// root & affix classification dialog, TTS playback (heart v3 + a Phonon voice), stop, console errors, screenshots.
+import { spawn } from 'node:child_process'
+import { createServer } from 'node:http'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { dirname, extname, join, normalize, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const APP = dirname(fileURLToPath(import.meta.url))
+const DIST = join(APP, 'dist')
+const CHROME = process.env.CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+const PORT = 9446
+const APP_BASE = `http://127.0.0.1:9465`
+const FIXTURE_PORT = 9466
+const FIXTURE_URL = `http://127.0.0.1:${FIXTURE_PORT}/`
+const PROFILE = join(process.env.TEMP || process.env.TMP || '.', 'opencode', 'chrome-headless-shiye-app')
+const SHOTS = join(APP, 'out', 'screens')
+await mkdir(PROFILE, { recursive: true })
+await mkdir(SHOTS, { recursive: true })
+
+/* ---------- static server for dist/ (what Capacitor serves to the WebView) ---------- */
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.wasm': 'application/wasm',
+  '.txt': 'text/plain; charset=utf-8',
+}
+const staticServer = createServer(async (req, res) => {
+  let rel = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+  if (rel === '/' || rel === '') rel = '/index.html'
+  const file = normalize(join(DIST, rel))
+  if (!file.startsWith(DIST + sep)) {
+    res.writeHead(403)
+    return res.end('forbidden')
+  }
+  try {
+    const buf = await readFile(file)
+    res.writeHead(200, { 'content-type': MIME[extname(file).toLowerCase()] || 'application/octet-stream', 'content-length': buf.length, 'cache-control': 'no-store' })
+    res.end(buf)
+  } catch {
+    res.writeHead(404, { 'content-type': 'text/plain' })
+    res.end('not found')
+  }
+})
+await new Promise((r) => staticServer.listen(9465, '127.0.0.1', r))
+
+/* ---------- local fixture article (Chinese, so it is translated line by line) ---------- */
+const FIXTURE_PARAS = [
+  '这篇文章是本地生成的测试页面，用来验证手机应用在阅读器里的各种状态。',
+  '每一段都会被切成一行，翻成英文之后与中文逐行对照显示。',
+  '本页故意放进了 divide、discuss、predict、transport、describe 这些词，用来验证词根词缀分类。',
+  '第一段讲的是抓取：应用先取回网页，再抽掉导航和评论区，只留下正文。',
+  '第二段讲的是翻译：每一批带着行号交给本地的 Hunyuan-MT 模型，再按编号填回去。',
+  '第三段讲的是朗读：点击一键阅读之后，应用逐行合成英文音频，播放时把当前行高亮出来。',
+  '音频会在内存里缓存，同一行重复播放不会再合成一次。',
+  '第四段讲的是查词：先查离线词典，词典里没有的单词再交给对话模型。',
+  '第五段讲的是生词本和收藏例句，它们都保存在手机的数据库里。',
+  '第六段是收尾：这个测试页面到此结束，谢谢阅读。',
+]
+const fixture = createServer((req, res) => {
+  if (req.url !== '/') {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' })
+    return res.end('not found')
+  }
+  const body = FIXTURE_PARAS.map((p) => `<p>${p}</p>`).join('\n      ')
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'access-control-allow-origin': '*' })
+  res.end(`<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="utf-8"><title>本地测试文章：应用里的阅读器</title></head>
+  <body>
+    <article>
+      <h1>本地测试文章：应用里的阅读器</h1>
+      <p>测试作者</p>
+      ${body}
+    </article>
+  </body>
+</html>`)
+})
+await new Promise((r) => fixture.listen(FIXTURE_PORT, '127.0.0.1', r))
+
+/* ---------- headless Chrome (no web security = CapacitorHttp has no CORS either) ---------- */
+const chrome = spawn(
+  CHROME,
+  [
+    '--headless=new',
+    '--disable-gpu',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--mute-audio',
+    '--disable-web-security',
+    '--autoplay-policy=no-user-gesture-required',
+    `--remote-debugging-port=${PORT}`,
+    `--user-data-dir=${PROFILE}`,
+    '--window-size=1280,900',
+    'about:blank',
+  ],
+  { stdio: 'ignore' },
+)
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+let pass = 0
+let fail = 0
+const ok = (cond, label, extra = '') => {
+  if (cond) pass++
+  else fail++
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${label}${extra ? '  ' + extra : ''}`)
+}
+
+let targets
+for (let i = 0; i < 80; i++) {
+  try {
+    targets = await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json()
+    if (targets.some((t) => t.type === 'page')) break
+  } catch {}
+  await sleep(250)
+}
+const page = targets.find((t) => t.type === 'page')
+const ws = new WebSocket(page.webSocketDebuggerUrl)
+await new Promise((res, rej) => {
+  ws.onopen = res
+  ws.onerror = () => rej(new Error('ws error'))
+})
+let id = 0
+const pending = new Map()
+const consoleErrors = []
+ws.onmessage = (ev) => {
+  const m = JSON.parse(ev.data)
+  if (m.id && pending.has(m.id)) {
+    const { res, rej } = pending.get(m.id)
+    pending.delete(m.id)
+    m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result)
+  } else if (m.method === 'Runtime.exceptionThrown') {
+    consoleErrors.push('EXCEPTION ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text))
+  } else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
+    consoleErrors.push('console.error ' + m.params.args.map((a) => a.value ?? a.description).join(' '))
+  }
+}
+const send = (method, params = {}) =>
+  new Promise((res, rej) => {
+    const i = ++id
+    pending.set(i, { res, rej })
+    ws.send(JSON.stringify({ id: i, method, params }))
+  })
+const evaluate = async (expression) => {
+  const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
+  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+  return r.result.value
+}
+const shot = async (name) => {
+  const r = await send('Page.captureScreenshot', { format: 'png' })
+  await writeFile(join(SHOTS, name + '.png'), Buffer.from(r.data, 'base64'))
+  console.log('  screenshot', name + '.png')
+}
+const clickAt = async (x, y) => {
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y })
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 })
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 })
+}
+const clickSelector = async (sel) => {
+  const r = await evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return null; el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`)
+  if (!r) throw new Error('no element ' + sel)
+  await clickAt(r.x, r.y)
+}
+const pressEscape = async () => {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 })
+}
+const status = () => evaluate(`document.getElementById('reader-status')?.innerText || ''`)
+const waitFor = async (expression, ms = 20000) => {
+  const t0 = Date.now()
+  while (Date.now() - t0 < ms) {
+    const v = await evaluate(expression)
+    if (v) return v
+    await sleep(120)
+  }
+  return null
+}
+const waitStatus = async (pred, ms = 30000) => {
+  const t0 = Date.now()
+  let s = ''
+  while (Date.now() - t0 < ms) {
+    s = await status()
+    if (pred(s)) return s
+    await sleep(120)
+  }
+  return s
+}
+const api = (method, path, body) =>
+  evaluate(`(async () => {
+    const r = await fetch(${JSON.stringify(path)}, ${method === 'GET' ? '{ headers: { accept: "application/json" } }' : `{ method: ${JSON.stringify(method)}, headers: { "content-type": "application/json" }, body: ${JSON.stringify(JSON.stringify(body ?? {}))} }`})
+    const ct = r.headers.get('content-type') || ''
+    const data = ct.includes('json') ? await r.json() : null
+    return { status: r.status, j: data }
+  })()`)
+
+await send('Page.enable')
+await send('Runtime.enable')
+await send('Page.navigate', { url: APP_BASE + '/' })
+
+/* ---------- 1. boot ---------- */
+
+const booted = await waitFor(`(() => { const t = document.getElementById('engine-text')?.innerText || ''; return window.fetch.name === 'patchedFetch' && /就绪|OpenAI 兼容|未连接/.test(t) && !document.getElementById('view-hero').hidden ? t : null })()`, 30000)
+console.log('  engine:', booted)
+ok(!!booted && /就绪|OpenAI 兼容/.test(booted), 'app boots: config loaded, engine pill filled', booted || '')
+ok(await evaluate(`String(window.fetch.name) === 'patchedFetch'`), 'fetch is bridged to the local API')
+ok(await evaluate(`['#submit-btn', '#settings-btn', '#brand-btn', '#theme-toggle', '#model', '#url'].every((s) => { const el = document.querySelector(s); return el && getComputedStyle(el).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)' })`), 'controls draw no WebView tap highlight (transparent)')
+ok((await evaluate(`document.querySelectorAll('#voice option').length`)) === 10, 'voice picker lists 10 voices')
+
+const cfg = (await api('GET', '/api/config')).j
+ok(cfg.voices.length === 10 && cfg.features.dictionary === true && cfg.features.roots === true, 'bridge /api/config: 10 voices, dictionary + roots on', `${cfg.provider} · ${cfg.defaultModel}`)
+const dinfo = (await api('GET', '/api/dict/info')).j
+ok(dinfo.words === 14617 && dinfo.sentences === 31284 && dinfo.phrases === 37162, 'bridge /api/dict/info: offline dictionary loaded', `${dinfo.words} words`)
+const lib = (await api('GET', '/api/roots/library')).j
+ok(lib.morphemes.length === 375, 'bridge /api/roots/library: 375 morphemes', `${lib.source.entries} words`)
+await shot('app-01-hero')
+
+/* ---------- 2. settings: Ollama address ---------- */
+
+await clickSelector('#settings-btn')
+await waitFor(`document.getElementById('settings-dialog')?.open`, 5000)
+const sUrl = await waitFor(`(() => { const v = document.getElementById('settings-ollama-url')?.value; return v ? v : null })()`, 8000)
+ok(sUrl === 'http://127.0.0.1:11434', 'settings dialog shows the Ollama address', sUrl)
+await evaluate(`(() => { const i = document.getElementById('settings-ollama-url'); i.value = '127.0.0.1:11434'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+await clickSelector('#settings-test')
+let sStatus = await waitFor(`(() => { const t = document.getElementById('settings-status').innerText; return /Ollama 连接正常|无法连接/.test(t) ? t : null })()`, 15000)
+ok(/Ollama 连接正常/.test(sStatus || ''), 'test connection: live Ollama answers', sStatus || '')
+await shot('app-02-settings')
+await clickSelector('#settings-save')
+const toast = await waitFor(`(() => { const t = document.getElementById('toast'); return t && !t.hidden ? t.innerText : null })()`, 8000)
+ok(/设置已保存/.test(toast || ''), 'save settings: dialog closes, toast confirms', toast || '')
+const saved = (await api('GET', '/api/settings')).j
+ok(saved.ollamaUrl === 'http://127.0.0.1:11434', 'saved Ollama address is normalised and persisted', saved.ollamaUrl)
+
+/* ---------- 2b. settings tabs: learning level ---------- */
+
+await clickSelector('#settings-btn')
+await waitFor(`document.getElementById('settings-dialog')?.open`, 5000)
+const tabInfo = await evaluate(`(() => ({
+  tabs: [...document.querySelectorAll('.settings-tabs [role="tab"]')].map((b) => b.innerText.trim()),
+  selected: document.getElementById('settings-tab-model').getAttribute('aria-selected'),
+  levelHidden: document.getElementById('settings-panel-level').hidden,
+}))()`)
+ok(tabInfo.tabs.join('/') === '模型设置/学习难度' && tabInfo.selected === 'true' && tabInfo.levelHidden, 'settings dialog has "模型设置" and "学习难度" tabs', tabInfo.tabs.join('/'))
+await clickSelector('#settings-tab-level')
+const lvInfo = await waitFor(`(() => {
+  const p = document.getElementById('settings-panel-level')
+  if (p.hidden) return null
+  const opts = [...p.querySelectorAll('input[name="level"]')]
+  return {
+    modelHidden: document.getElementById('settings-panel-model').hidden,
+    testHidden: document.getElementById('settings-test').hidden,
+    values: opts.map((r) => r.value),
+    checked: opts.find((r) => r.checked)?.value,
+    words: [...p.querySelectorAll('.level-option small')].map((s) => s.innerText.trim()),
+  }
+})()`, 5000)
+ok(
+  lvInfo && lvInfo.modelHidden && lvInfo.testHidden && lvInfo.values.join(',') === 'off,junior,senior,cet4,cet6,kaoyan,toefl,sat' && lvInfo.checked === 'off',
+  'level tab lists 8 learning levels with "off" selected by default',
+  lvInfo ? lvInfo.words.join(' | ') : '',
+)
+await evaluate(`(() => { const r = document.querySelector('#settings-panel-level input[value="cet4"]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+await shot('app-02b-settings-level')
+await clickSelector('#settings-save')
+const lvToast = await waitFor(`(() => { const t = document.getElementById('toast'); return t && !t.hidden && /学习难度/.test(t.innerText) ? t.innerText : null })()`, 8000)
+const lvSaved = (await api('GET', '/api/settings')).j
+ok(lvSaved.level === 'cet4' && /学习难度 四级/.test(lvToast || ''), 'saving the learning level persists it and confirms in the toast', `${lvSaved.level} · ${lvToast || ''}`)
+await clickSelector('#settings-btn')
+await waitFor(`document.getElementById('settings-dialog')?.open`, 5000)
+await clickSelector('#settings-tab-level')
+const lvRe = await waitFor(`(() => { const p = document.getElementById('settings-panel-level'); return p.hidden ? null : p.querySelector('input[name="level"]:checked')?.value })()`, 5000)
+ok(lvRe === 'cet4', 'reopened settings show the saved learning level', lvRe || '')
+await evaluate(`(() => { const r = document.querySelector('#settings-panel-level input[value="off"]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+await clickSelector('#settings-save')
+const lvOff = await waitFor(`(async () => { const j = await (await fetch('/api/settings')).json(); return j.level === 'off' && !document.getElementById('settings-dialog').open ? j.level : null })()`, 8000)
+ok(lvOff === 'off', 'learning level can be switched back to "off"')
+
+/* ---------- 3. read: fetch -> extract -> translate stream ---------- */
+
+await evaluate(`(() => { const i = document.getElementById('url'); i.value = ${JSON.stringify(FIXTURE_URL)}; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+await clickSelector('#submit-btn')
+let s = await waitStatus((t) => /已翻译 10 \/ \d+ 行/.test(t) || t.includes('翻译完成') || t.includes('已缓存') || t.includes('处理中断'), 120000)
+ok(/已翻译 10 \/ \d+ 行|翻译完成|已缓存/.test(s), 'article translated in batches (first 10 lines)', s)
+const firstBatch = await evaluate(`(() => ({
+  filled: document.querySelectorAll('#lines .line-en:not(.is-pending)').length,
+  total: document.querySelectorAll('#lines .line').length,
+  more: document.getElementById('line-more').hidden ? '' : document.getElementById('line-more-btn').innerText,
+}))()`)
+ok(
+  firstBatch.total > 10 ? firstBatch.filled === 10 && /继续翻译 · 剩 \d+ 行/.test(firstBatch.more) : firstBatch.filled === firstBatch.total,
+  'first batch = 10 lines, the rest waits for the reader to scroll',
+  JSON.stringify(firstBatch),
+)
+// scroll to the end of the translated text until the article is complete
+const tLazy = Date.now()
+while (Date.now() - tLazy < 180000) {
+  const st = await evaluate(`(() => { const li = document.getElementById('line-more'); if (li && !li.hidden) li.scrollIntoView({ block: 'center', behavior: 'instant' }); return document.getElementById('reader-status').innerText })()`)
+  if (/翻译完成|已缓存/.test(st)) break
+  await sleep(300)
+}
+s = await status()
+ok(s.includes('翻译完成') || s.includes('已缓存'), 'article translated and streamed line by line', s)
+const docInfo = await evaluate(`(() => ({
+  lines: document.querySelectorAll('#lines .line').length,
+  pending: document.querySelectorAll('#lines .line-en.is-pending').length,
+  empty: [...document.querySelectorAll('#lines .line-en')].filter((p) => !p.innerText.trim()).length,
+  titleEn: document.getElementById('doc-title-en').hidden ? '' : document.getElementById('doc-title-en').innerText,
+  playDisabled: document.getElementById('play-btn').disabled,
+  classifyDisabled: document.getElementById('classify-btn').disabled,
+  moreHidden: document.getElementById('line-more').hidden,
+  docEndHidden: document.getElementById('doc-end').hidden,
+}))()`)
+console.log('  doc:', JSON.stringify(docInfo))
+ok(docInfo.lines >= FIXTURE_PARAS.length, 'lines rendered', String(docInfo.lines))
+ok(docInfo.pending === 0 && docInfo.empty === 0 && docInfo.moreHidden && !docInfo.docEndHidden, 'all English lines filled, continue row gone, end marker shown')
+ok(docInfo.titleEn.length > 0, 'English title shown', docInfo.titleEn)
+ok(!docInfo.playDisabled && !docInfo.classifyDisabled, 'play + classify enabled')
+await evaluate(`window.scrollTo(0, 0)`)
+await sleep(200)
+await shot('app-03-doc')
+
+/* ---------- 3b. reading history (top-left brand button) ---------- */
+
+await clickSelector('#brand-btn')
+const hOpen = await waitFor(`(() => {
+  const d = document.getElementById('history-dialog')
+  if (!d.open) return null
+  const items = [...d.querySelectorAll('#history-list .history-item')]
+  if (!items.length) return null
+  const first = items[0]
+  return {
+    count: items.length,
+    title: first.querySelector('.history-item-title')?.innerText || '',
+    meta: first.querySelector('.history-item-meta')?.innerText || '',
+    current: first.classList.contains('is-current'),
+    countLabel: document.getElementById('history-count').innerText,
+    clearDisabled: document.getElementById('history-clear').disabled,
+    focusInside: d.contains(document.activeElement),
+  }
+})()`, 8000)
+console.log('  history:', JSON.stringify(hOpen))
+ok(
+  hOpen && hOpen.count === 1 && hOpen.title === '本地测试文章：应用里的阅读器' && hOpen.current && hOpen.countLabel === '1 篇' && !hOpen.clearDisabled && hOpen.focusInside,
+  'brand button opens the reading history with the current article',
+  `${hOpen?.title} · ${hOpen?.meta}`,
+)
+await shot('app-03b-history')
+await clickSelector('#history-close')
+await sleep(250)
+ok(!(await evaluate(`document.getElementById('history-dialog').open`)), 'history dialog closes')
+await clickSelector('#brand-btn')
+await waitFor(`document.querySelector('#history-list .history-item.is-current .history-open')`, 8000)
+await clickSelector('#history-list .history-item.is-current .history-open')
+await sleep(400)
+ok(
+  !(await evaluate(`document.getElementById('history-dialog').open`)) && !(await evaluate(`document.getElementById('view-doc').hidden`)),
+  'reopening the current article from history keeps the page',
+)
+
+/* ---------- 4. word card: offline dictionary first ---------- */
+
+const pickWord = (lineIndex, min = 6) =>
+  evaluate(`(() => {
+    const p = document.querySelectorAll('#lines .line .line-en')[${lineIndex}]
+    const node = [...p.childNodes].find((n) => n.nodeType === 3 && /[A-Za-z]{${min},}/.test(n.textContent))
+    const m = new RegExp('[A-Za-z]{${min},}').exec(node.textContent)
+    const r = document.createRange()
+    r.setStart(node, m.index)
+    r.setEnd(node, m.index + m[0].length)
+    const b = r.getBoundingClientRect()
+    return { word: m[0], x: b.left + b.width / 2, y: b.top + b.height / 2 }
+  })()`)
+// find a line whose first long word is in the offline dictionary (the fixture translation is model output, so probe)
+let w1 = null
+for (let li = 0; li < docInfo.lines && !w1; li++) {
+  const cand = await pickWord(li)
+  const hit = await api('POST', '/api/word', { word: cand.word, dictOnly: true })
+  if (hit.j.source === 'dict') w1 = { ...cand, line: li }
+}
+ok(!!w1, 'found a dictionary word on the page', w1 ? `${w1.word} (line ${w1.line})` : '')
+await evaluate(`window.scrollTo(0, 0)`)
+await sleep(200)
+if (w1) {
+  const box = await evaluate(`(() => { const p = document.querySelectorAll('#lines .line .line-en')[${w1.line}]; const r = p.getBoundingClientRect(); return r.top })()`)
+  if (box < 0 || box > 700) await evaluate(`document.querySelectorAll('#lines .line')[${w1.line}].scrollIntoView({ block: 'center', behavior: 'instant' })`)
+  await sleep(250)
+  const pos = await pickWord(w1.line)
+  await clickAt(pos.x, pos.y)
+  const card = await waitFor(`(() => {
+    const p = document.getElementById('word-pop')
+    if (!p.matches(':popover-open')) return null
+    const m = document.getElementById('wp-meaning').innerText.trim()
+    if (!m || m.includes('查询中')) return null
+    return {
+      word: document.getElementById('wp-word').innerText,
+      meaning: m,
+      source: document.getElementById('wp-source').hidden ? '' : document.getElementById('wp-source').innerText,
+      phonetic: document.getElementById('wp-phonetic').hidden ? '' : document.getElementById('wp-phonetic').innerText,
+      phrases: document.querySelectorAll('#wp-phrase-list .wp-phrase').length,
+      examples: document.querySelectorAll('#wp-example-list .ex-item').length,
+      roots: document.getElementById('wp-roots').hidden ? 0 : document.querySelectorAll('#wp-root-list li').length,
+      addLabel: document.getElementById('wp-add').innerText,
+    }
+  })()`, 15000)
+  console.log('  word card:', JSON.stringify(card))
+  ok(card && card.word.toLowerCase() === pos.word.toLowerCase(), 'word card opens on tap', pos.word)
+  ok(card && card.source.startsWith('离线词典') && /[\u4e00-\u9fff]/.test(card.meaning), 'meaning comes from the offline dictionary', `${card?.source} · ${card?.meaning?.split('\n')[0]}`)
+  ok(card && card.examples >= 1 && card.examples <= 3, 'dictionary example sentences shown on the card', `${card?.examples} sentences`)
+  await shot('app-04-word-card')
+
+  // roots breakdown (when the word is in the cigen library)
+  const lk = (await api('GET', '/api/roots/lookup?word=' + encodeURIComponent(pos.word))).j
+  ok((card?.roots > 0) === Boolean(lk.entry), 'root breakdown shown exactly for words in the cigen library', `${pos.word} → ${lk.base || 'not in library'}`)
+
+  // vocabulary book + favourite example
+  await clickSelector('#wp-add')
+  const vocab = await waitFor(`(async () => { const j = await (await fetch('/api/vocab')).json(); return j.count === 1 ? j : null })()`, 8000)
+  ok(vocab && vocab.words[0].word.toLowerCase() === pos.word.toLowerCase() && vocab.words[0].examples.length >= 1, 'add to vocabulary book (stored via the local API)', vocab?.words?.[0]?.word)
+  const favBtn = await waitFor(`(() => { const b = document.querySelector('#wp-example-list [data-ex-fav]'); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 } })()`, 8000)
+  if (favBtn) await clickAt(favBtn.x, favBtn.y)
+  const favs = await waitFor(`(async () => { const j = await (await fetch('/api/favorites')).json(); return j.count === 1 ? j : null })()`, 8000)
+  ok(favs && favs.items[0].word.toLowerCase() === pos.word.toLowerCase(), 'favourite an example sentence (stored via the local API)', favs?.items?.[0]?.en?.slice(0, 40))
+  await shot('app-05-word-card-saved')
+  await pressEscape()
+  await sleep(250)
+  ok(!(await evaluate(`document.getElementById('word-pop').matches(':popover-open')`)), 'Escape closes the word card')
+
+  // reopen: the × stays fixed while the card body scrolls; a click on blank page closes the card
+  await clickAt(pos.x, pos.y)
+  await waitFor(`(() => { const p = document.getElementById('word-pop'); return p.matches(':popover-open') && !document.getElementById('wp-meaning').innerText.includes('查询中') })()`, 10000)
+  const cardHead = await evaluate(`(() => {
+    const p = document.getElementById('word-pop')
+    const body = document.getElementById('wp-body')
+    const head = p.querySelector('.wp-head')
+    const close = document.getElementById('wp-close')
+    const top0 = head.getBoundingClientRect().top
+    const spacer = document.createElement('div')
+    spacer.style.height = '1200px'
+    body.append(spacer)
+    body.scrollTop = 300
+    const scrolled = body.scrollTop
+    const top1 = head.getBoundingClientRect().top
+    const pr = p.getBoundingClientRect()
+    const cr = close.getBoundingClientRect()
+    const out = {
+      headOutsideBody: !body.contains(head) && !body.contains(close),
+      bodyOverflow: getComputedStyle(body).overflowY,
+      scrolled,
+      moved: Math.round(top1 - top0),
+      closeVisible: cr.top >= pr.top - 0.5 && cr.bottom <= pr.bottom + 0.5 && cr.right <= pr.right + 0.5,
+    }
+    spacer.remove()
+    body.scrollTop = 0
+    return out
+  })()`)
+  console.log('  word card head:', JSON.stringify(cardHead))
+  ok(
+    cardHead.headOutsideBody && cardHead.bodyOverflow === 'auto' && cardHead.scrolled > 100 && Math.abs(cardHead.moved) < 1 && cardHead.closeVisible,
+    'word card: the head with × stays fixed while only the body scrolls',
+    `moved ${cardHead.moved}px · body scrolled ${cardHead.scrolled}px`,
+  )
+  const vw = await evaluate(`document.documentElement.clientWidth`)
+  await clickAt(vw - 12, 300)
+  await sleep(300)
+  ok(!(await evaluate(`document.getElementById('word-pop').matches(':popover-open')`)), 'clicking a blank area of the page closes the word card')
+}
+
+/* ---------- 5. vocabulary dialog ---------- */
+
+await clickSelector('#vocab-btn')
+const vocabDialog = await waitFor(`document.getElementById('vocab-dialog')?.open`, 5000)
+ok(!!vocabDialog, 'vocabulary dialog opens')
+ok((await evaluate(`document.querySelectorAll('#vocab-list .vocab-item, #vocab-list > li').length`)) >= 1, 'vocabulary book lists the saved word')
+await shot('app-06-vocab')
+await clickSelector('#tab-favorites')
+await sleep(300)
+ok((await evaluate(`document.querySelectorAll('#favorites-list > li').length`)) >= 1, 'favourites tab lists the saved example')
+await pressEscape()
+await sleep(300)
+
+/* ---------- 6. root & affix classification ---------- */
+
+await clickSelector('#classify-btn')
+const clsOpen = await waitFor(`document.getElementById('classify-dialog')?.open`, 5000)
+ok(!!clsOpen, 'classification dialog opens')
+const cls = await waitFor(`(() => {
+  const groups = document.querySelectorAll('#cl-groups-wrap .cl-group').length
+  const empty = document.querySelector('#cl-groups-wrap .cl-empty') ? 1 : 0
+  return groups || empty ? { groups, empty } : null
+})()`, 20000)
+console.log('  classify:', JSON.stringify(cls))
+ok(cls && cls.groups > 0, 'article words grouped by root / prefix / suffix', `${cls?.groups} groups`)
+await shot('app-07-classify')
+await clickSelector('#classify-close')
+await sleep(300)
+
+/* ---------- 7. TTS: heart (v3) + Phonon voice, playback + stop ---------- */
+
+const ttsHeart = await evaluate(`(async () => {
+  const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'Hello there. This is the app reading English aloud.', voice: 'heart' }) })
+  const b = await r.arrayBuffer()
+  return { status: r.status, type: r.headers.get('content-type'), voice: r.headers.get('x-voice'), rate: r.headers.get('x-sample-rate'), seconds: Number(r.headers.get('x-audio-seconds')), bytes: b.byteLength }
+})()`)
+console.log('  tts heart:', JSON.stringify(ttsHeart))
+ok(ttsHeart.status === 200 && ttsHeart.type === 'audio/wav' && ttsHeart.bytes > 44 + 24000 && ttsHeart.seconds > 1 && ttsHeart.rate === '24000', 'TTS heart: 24 kHz WAV with more than a second of audio', `${ttsHeart.bytes} bytes · ${ttsHeart.seconds}s · ${ttsHeart.voice}`)
+const ttsWren = await evaluate(`(async () => {
+  const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'No server is reading this to you.', voice: 'wren' }) })
+  const b = await r.arrayBuffer()
+  return { status: r.status, type: r.headers.get('content-type'), voice: r.headers.get('x-voice'), seconds: Number(r.headers.get('x-audio-seconds')), bytes: b.byteLength }
+})()`)
+console.log('  tts wren:', JSON.stringify(ttsWren))
+ok(ttsWren.status === 200 && ttsWren.type === 'audio/wav' && ttsWren.bytes > 44 + 24000 && ttsWren.seconds > 1, 'TTS Phonon voice (wren): WAV from the pv engine', `${ttsWren.bytes} bytes · ${ttsWren.seconds}s · ${ttsWren.voice}`)
+const ttsErr = await api('POST', '/api/tts', { text: '', voice: 'heart' })
+ok(ttsErr.status === 400, 'TTS: empty text -> 400')
+// a line with no speakable content (e.g. a name left in Chinese) yields a short silence instead of an error,
+// so "一键阅读" skips over it like the desktop engine does
+const ttsSilent = await evaluate(`(async () => {
+  const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: '拾页', voice: 'heart' }) })
+  const b = await r.arrayBuffer()
+  return { status: r.status, type: r.headers.get('content-type'), seconds: Number(r.headers.get('x-audio-seconds')), bytes: b.byteLength }
+})()`)
+ok(ttsSilent.status === 200 && ttsSilent.type === 'audio/wav' && ttsSilent.bytes === 44 + 240 * 2 && ttsSilent.seconds < 0.05, 'TTS: unspeakable text -> 200 with a 10 ms silence', `${ttsSilent.bytes} bytes · ${ttsSilent.seconds}s`)
+const ttsErr2 = await api('POST', '/api/tts', { text: 'Hello', voice: 'nobody' })
+ok(ttsErr2.status === 400 && /未知音色/.test(ttsErr2.j.error || ''), 'TTS: unknown voice -> 400 with the list', ttsErr2.j.error)
+
+await evaluate(`window.scrollTo(0, 0)`)
+await sleep(300)
+await clickSelector('#play-btn')
+s = await waitStatus((t) => t.startsWith('正在朗读'), 30000)
+ok(s.startsWith('正在朗读'), 'playback started (heart)', s)
+await sleep(1600)
+const playing = await evaluate(`(() => ({
+  status: document.getElementById('reader-status').innerText,
+  active: [...document.querySelectorAll('#lines .line')].findIndex((li) => li.classList.contains('is-active')),
+  label: document.querySelector('#play-btn .play-label').innerText,
+}))()`)
+console.log('  playback:', JSON.stringify(playing))
+ok(playing.active >= 0, 'active line highlighted while reading', String(playing.active))
+ok(playing.label === '停止阅读', 'button switched to stop')
+await shot('app-08-playing')
+await clickSelector('#play-btn')
+await sleep(400)
+s = await status()
+ok(s.includes('已停止朗读'), 'playback stopped', s)
+
+await evaluate(`(() => { const v = document.getElementById('voice'); v.value = 'edwin'; v.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+await sleep(250)
+await clickSelector('#play-btn')
+s = await waitStatus((t) => t.startsWith('正在朗读'), 40000)
+ok(s.startsWith('正在朗读') && s.includes('Edwin'), 'second voice (edwin, Phonon) plays', s)
+await sleep(1500)
+ok(await evaluate(`[...document.querySelectorAll('#lines .line')].some((li) => li.classList.contains('is-active'))`), 'edwin active line highlighted')
+await clickSelector('#play-btn')
+await sleep(300)
+ok((await status()).includes('已停止朗读'), 'edwin playback stopped')
+
+/* ---------- 7b. reading history: clearing asks for a second click ---------- */
+
+await clickSelector('#brand-btn')
+await waitFor(`document.getElementById('history-dialog').open && document.querySelectorAll('#history-list .history-item').length === 1`, 8000)
+await clickSelector('#history-clear')
+await sleep(150)
+const hConfirm = await evaluate(`({ text: document.getElementById('history-clear').innerText, items: document.querySelectorAll('#history-list .history-item').length })`)
+ok(hConfirm.text.includes('再点一次') && hConfirm.items === 1, 'clearing history asks for a second click', hConfirm.text)
+await clickSelector('#history-clear')
+const hEmpty = await waitFor(`(() => {
+  const e = document.getElementById('history-empty')
+  if (e.hidden || document.querySelectorAll('#history-list .history-item').length) return null
+  return { text: e.innerText, disabled: document.getElementById('history-clear').disabled, count: document.getElementById('history-count').innerText }
+})()`, 8000)
+ok(hEmpty && hEmpty.disabled && hEmpty.count === '' && /还没有阅读记录/.test(hEmpty.text), 'history cleared: empty state shown and clear disabled', JSON.stringify(hEmpty))
+const hApi = await api('GET', '/api/history')
+ok(hApi.status === 200 && hApi.j.items.length === 0, 'history: the local API list is empty after clearing')
+await clickSelector('#history-close')
+await sleep(250)
+ok(!(await evaluate(`document.getElementById('history-dialog').open`)), 'history dialog closed after clearing')
+
+/* ---------- 8. errors ---------- */
+
+const ignored = consoleErrors.filter((e) => !/favicon/.test(e))
+ok(ignored.length === 0, 'no console errors or exceptions', ignored.slice(0, 3).join(' | '))
+
+console.log(`\n${fail ? 'FAILED' : 'OK'}: ${pass} passed, ${fail} failed`)
+ws.close()
+chrome.kill()
+staticServer.close()
+fixture.close()
+process.exit(fail ? 1 : 0)

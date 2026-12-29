@@ -1,0 +1,63 @@
+# ---------- secrets & personal data ----------
+/reader/data/settings.json
+/reader/data/vocab.json
+/reader/data/favorites.json
+/reader/data/history.json
+/cache/
+gh-token.txt
+*.token
+
+# ---------- dependencies & build output ----------
+node_modules/
+/app/dist/
+/app/out/
+/app/out-*.log
+/app/android/.gradle/
+/app/android/build/
+/app/android/app/build/
+/app/android/app/src/main/assets/public/
+/app/android/app/src/main/assets/capacitor.config.json
+/app/android/app/src/main/assets/capacitor.plugins.json
+/app/android/app/src/main/res/xml/config.xml
+/app/android/capacitor-cordova-android-plugins/
+/app/ios/App/App/public/
+/app/ios/App/App/capacitor.config.json
+/app/ios/App/App/config.xml
+/app/ios/App/build/
+/app/ios/App/Pods/
+/app/ios/App/output/
+/app/ios/DerivedData/
+/app/ios/capacitor-cordova-ios-plugins/
+/app/ios/App/App.xcodeproj/xcuserdata/
+/app/ios/App/App.xcodeproj/project.xcworkspace/xcuserdata/
+
+# ---------- native TTS binaries (built by CI: CT-mao/shiye-neutts-android; see app/native/README.md) ----------
+/app/android/app/src/main/assets/neutts/*.gguf
+/app/android/app/src/main/assets/neutts/neutts-data/
+/app/android/app/src/main/jniLibs/
+
+# ---------- Android local config / signing ----------
+local.properties
+*.jks
+*.keystore
+
+# ---------- reader runtime data ----------
+/reader/cache/
+/reader/out/
+/reader/data/ev/raw/
+
+# ---------- mesm-tts: downloaded web bundle (node mesm-tts/fetch-web.mjs) and samples ----------
+/mesm-tts/web/
+/mesm-tts/voices.json
+/mesm-tts/out/
+/mesm-tts/mesm-tts/
+/mesm-tts/tests/
+
+# ---------- early prototype at the repository root (not part of 拾页) ----------
+/lib/
+/tests/
+/cli.mjs
+/crawl-menu.mjs
+/crawl-pages.mjs
+/cdp.mjs
+/build-report.mjs

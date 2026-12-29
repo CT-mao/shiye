@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>拾页 Shiyé · 把链接读成双语有声文档</title>
+  <meta name="description" content="输入中文文章链接，自动抓取正文、用本地 Ollama 或任意 OpenAI 兼容接口逐行翻译成英文，并一键朗读。">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script>
+    // Apply a saved theme before first paint to avoid a flash of the wrong scheme.
+    try { const t = localStorage.getItem('shiye-theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t } catch {}
+  </script>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="topbar">
+    <button class="brand" id="brand-btn" type="button" aria-label="拾页 Shiyé · 阅读历史" title="阅读历史" aria-haspopup="dialog">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <defs>
+          <linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#e07a3a"/>
+            <stop offset=".55" stop-color="#d66534"/>
+            <stop offset="1" stop-color="#c44e2f"/>
+          </linearGradient>
+        </defs>
+        <rect width="32" height="32" rx="9" fill="url(#brand-grad)"/>
+        <g class="brand-glyph" fill="none" stroke="#fff" stroke-width="1.7" stroke-linejoin="round" transform="translate(16,16) scale(0.9) translate(-16,-16.35)">
+          <path d="M3.8 8.2c4.2-1.7 8.4-1.7 12.2.1v16.2c-3.8-1.8-8-1.8-12.2-.1V8.2Z"/>
+          <path d="M28.2 8.2c-4.2-1.7-8.4-1.7-12.2.1v16.2c3.8-1.8 8-1.8 12.2-.1V8.2Z"/>
+          <path d="M16 8.4v16.2"/>
+          <path d="M7.4 13.2h4.8M7.4 17h4.8M19.8 13.2h4.8M19.8 17h4.8" stroke-width="1.3" stroke-linecap="round" opacity=".72"/>
+        </g>
+      </svg>
+      <span class="brand-text"><strong>拾页</strong><span>Shiyé</span></span>
+    </button>
+    <div class="topbar-actions">
+      <p class="engine-pill" id="engine-pill" hidden>
+        <span class="dot" aria-hidden="true"></span>
+        <span id="engine-text">检查引擎…</span>
+      </p>
+      <button class="model-btn" id="settings-btn" type="button" aria-label="设置" title="设置">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 7h7M15 7h5M4 17h3M11 17h9M4 12h9M17 12h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          <circle cx="13" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="9" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+          <circle cx="15" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+        </svg>
+        <span class="model-btn-label">设置</span>
+      </button>
+      <button class="vocab-btn" id="vocab-btn" type="button" aria-label="打开生词本">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6.6 4.5h10.9a1 1 0 0 1 1 1v14l-6.45-3.6L5.6 19.5v-14a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        </svg>
+        <span class="vocab-btn-label">生词本</span>
+        <span class="vocab-count" id="vocab-count" hidden>0</span>
+      </button>
+      <button class="icon-btn" id="theme-toggle" type="button" aria-label="切换深色模式">
+        <svg class="icon icon-moon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        </svg>
+        <svg class="icon icon-sun" viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.7"/>
+          <path d="M12 2.8v2.4M12 18.8v2.4M4.2 4.2l1.7 1.7M18.1 18.1l1.7 1.7M2.8 12h2.4M18.8 12h2.4M4.2 19.8l1.7-1.7M18.1 5.9l1.7-1.7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero" id="view-hero" aria-labelledby="hero-title">
+      <div class="hero-inner">
+        <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>网页 · 双语 · 有声</p>
+        <h1 id="hero-title">把任何一个链接，<br>读成<span class="mark">双语有声</span>文档</h1>
+        <p class="lede">输入中文文章链接，拾页会抓取正文、逐行翻译成英文并朗读。点一下英文单词，就能查词、加入生词本、生成例句。</p>
+
+        <form class="url-form" id="url-form" novalidate>
+          <div class="url-field">
+            <svg class="url-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M10.2 13.8a4.2 4.2 0 0 0 6 0l2.6-2.6a4.24 4.24 0 0 0-6-6l-1.1 1.1M13.8 10.2a4.2 4.2 0 0 0-6 0l-2.6 2.6a4.24 4.24 0 0 0 6 6l1.1-1.1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+            <label for="url" class="visually-hidden">文章链接</label>
+            <input id="url" name="url" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+                   placeholder="粘贴文章链接，例如 https://www.gcores.com/articles/193123"
+                   aria-describedby="url-hint url-error">
+            <button class="btn-primary" id="submit-btn" type="submit">
+              <span class="btn-label">开始阅读</span>
+              <svg class="btn-arrow" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h13M13 6.5 18.5 12 13 17.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </div>
+          <p class="form-hint" id="url-hint">支持中文文章网页，也可以直接点下面的示例</p>
+          <p class="form-error" id="url-error" role="alert" hidden></p>
+          <div class="samples" aria-label="示例文章">
+            <button class="chip" type="button" data-url="https://www.gcores.com/articles/193123">机核 · 暗喻幻想</button>
+            <button class="chip" type="button" data-url="https://www.solidot.org/">Solidot · 奇客资讯</button>
+          </div>
+        </form>
+
+        <div class="options-row">
+          <label class="select-label" for="model">翻译模型</label>
+          <select class="select" id="model"></select>
+          <span class="options-note" id="model-note"></span>
+        </div>
+      </div>
+    </section>
+
+    <section class="doc" id="view-doc" hidden aria-labelledby="doc-title">
+      <div class="doc-top">
+        <button class="btn-ghost" id="back-btn" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5.5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          换一个链接
+        </button>
+        <p class="doc-source" id="doc-source"></p>
+      </div>
+
+      <header class="doc-head">
+        <h1 id="doc-title" tabindex="-1"></h1>
+        <p class="doc-title-en" id="doc-title-en" lang="en" hidden></p>
+        <ul class="doc-meta" id="doc-meta"></ul>
+      </header>
+
+      <div class="reader-bar">
+        <button class="btn-play" id="play-btn" type="button" disabled>
+          <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 5.6v12.8L19 12 8.2 5.6Z" fill="currentColor"/></svg>
+          <svg class="icon icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/></svg>
+          <span class="play-label">一键阅读</span>
+        </button>
+        <div class="reader-status">
+          <p class="reader-status-text" id="reader-status" aria-live="off">正在抓取正文…</p>
+          <progress id="translate-progress" max="1" value="0" hidden>0%</progress>
+        </div>
+        <button class="btn-ghost stop-read" id="stop-read" type="button" hidden>停止翻译</button>
+        <button class="btn-ghost classify-open" id="classify-btn" type="button" disabled title="翻译完成后可按词根词缀分类学习" aria-label="词汇分类学习">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.3 12 3.1l7.5 3.2L12 9.5 4.5 6.3Zm0 5.7L12 15.2l7.5-3.2M4.5 17.7 12 21l7.5-3.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>词汇分类</span>
+          <span class="classify-badge" id="classify-badge" hidden>0</span>
+        </button>
+        <div class="voice-wrap">
+          <label for="voice" class="visually-hidden">朗读音色</label>
+          <select class="select select-voice" id="voice"></select>
+        </div>
+      </div>
+
+      <ol class="lines" id="lines"></ol>
+      <p class="doc-end" id="doc-end" hidden>—— 全文完 ——</p>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>拾页 Shiyé</p>
+    <p class="footer-tech">webxtract · Ollama / OpenAI 兼容 · <a href="https://huggingface.co/mesmertech/mesm-tts" target="_blank" rel="noopener">mesm-tts</a> 语音 · 词根词缀 <a href="https://github.com/CT-mao/cigen" target="_blank" rel="noopener">cigen</a>（MIT）· 离线词典 <a href="https://github.com/KyleBing/english-vocabulary" target="_blank" rel="noopener">english-vocabulary</a>（BSD-3-Clause）</p>
+  </footer>
+
+  <dialog class="word-pop" id="word-pop" popover="auto" aria-labelledby="wp-word">
+    <div class="wp-head">
+      <div class="wp-title">
+        <strong class="wp-word" id="wp-word" lang="en"></strong>
+        <span class="wp-phonetic" id="wp-phonetic" lang="en" hidden></span>
+      </div>
+      <button class="wp-icon" id="wp-speak" type="button" aria-label="朗读单词" title="朗读">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M4 9.5v5h3.2l4.3 3.6V5.9L7.2 9.5H4Z" fill="currentColor"/>
+          <path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.6a7.6 7.6 0 0 1 0 10.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </button>
+      <button class="wp-icon" id="wp-close" type="button" aria-label="关闭释义" title="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="wp-body" id="wp-body">
+      <p class="wp-meaning" id="wp-meaning" aria-live="polite">查询中…</p>
+      <p class="wp-source" id="wp-source" hidden></p>
+      <div class="wp-roots" id="wp-roots" hidden>
+        <p class="wp-section-title">词根词缀</p>
+        <ul class="wp-root-list" id="wp-root-list"></ul>
+      </div>
+      <p class="wp-context" id="wp-context" lang="en" hidden></p>
+      <div class="wp-phrases" id="wp-phrases" hidden>
+        <p class="wp-section-title">短语</p>
+        <ul class="wp-phrase-list" id="wp-phrase-list"></ul>
+      </div>
+      <div class="wp-examples" id="wp-examples" hidden>
+        <p class="wp-section-title">例句 <span class="wp-section-hint" id="wp-examples-hint">可朗读 · 点 ☆ 收藏</span></p>
+        <ol class="wp-example-list" id="wp-example-list"></ol>
+      </div>
+      <p class="wp-note" id="wp-note" hidden></p>
+      <div class="wp-actions">
+        <button class="wp-btn wp-btn-primary" id="wp-add" type="button">加入生词本</button>
+        <button class="wp-btn" id="wp-examples-btn" type="button">生成例句</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog" id="vocab-dialog" closedby="any" aria-labelledby="vocab-title">
+    <div class="vocab-head">
+      <h1 id="vocab-title">生词本</h1>
+      <button class="icon-btn vocab-close" id="vocab-close" type="button" aria-label="关闭生词本">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="vocab-tabs" role="tablist" aria-label="生词本内容">
+      <button class="vocab-tab" id="tab-words" type="button" role="tab" aria-selected="true" aria-controls="vocab-panel-words">生词 <span class="vocab-total" id="vocab-total">0</span></button>
+      <button class="vocab-tab" id="tab-favorites" type="button" role="tab" aria-selected="false" aria-controls="vocab-panel-favorites" tabindex="-1">收藏例句 <span class="vocab-total" id="favorites-total">0</span></button>
+    </div>
+    <div class="vocab-panel" id="vocab-panel-words" role="tabpanel" aria-labelledby="tab-words" tabindex="0">
+      <p class="vocab-hint">在译文里点按或长按单词，查词后就能收进这里。</p>
+      <ul class="vocab-list" id="vocab-list"></ul>
+      <p class="vocab-empty" id="vocab-empty">还没有生词。去译文里点一个不认识的单词吧。</p>
+    </div>
+    <div class="vocab-panel" id="vocab-panel-favorites" role="tabpanel" aria-labelledby="tab-favorites" tabindex="0" hidden>
+      <p class="vocab-hint">只保存例句本身，换一批例句时不会被换掉。</p>
+      <ul class="vocab-list favorites-list" id="favorites-list"></ul>
+      <p class="vocab-empty" id="favorites-empty">还没有收藏例句。点例句旁的 ☆ 就能收进来。</p>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog history-dialog" id="history-dialog" closedby="any" aria-labelledby="history-title">
+    <div class="vocab-head">
+      <h1 id="history-title">阅读历史</h1>
+      <button class="icon-btn vocab-close" id="history-close" type="button" aria-label="关闭阅读历史">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="vocab-panel" id="history-panel" tabindex="0">
+      <ul class="history-list" id="history-list"></ul>
+      <p class="vocab-empty" id="history-empty" hidden>还没有阅读记录。读过的文章会出现在这里。</p>
+    </div>
+    <div class="history-foot">
+      <span class="history-count" id="history-count"></span>
+      <button class="btn-ghost history-clear" id="history-clear" type="button" disabled>清空历史</button>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog classify-dialog" id="classify-dialog" closedby="any" aria-labelledby="classify-title">
+    <div class="vocab-head classify-head">
+      <div>
+        <h1 id="classify-title">词汇分类学习</h1>
+        <p class="classify-sub" id="classify-sub">按词根词缀拆解译文里的单词，再用词库、闪卡和小测巩固。</p>
+      </div>
+      <button class="icon-btn vocab-close" id="classify-close" type="button" aria-label="关闭词汇分类">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="vocab-tabs classify-tabs" role="tablist" aria-label="词汇分类学习内容">
+      <button class="vocab-tab" id="cl-tab-article" type="button" role="tab" aria-selected="true" aria-controls="cl-panel-article">本文分类 <span class="vocab-total" id="cl-article-total">0</span></button>
+      <button class="vocab-tab" id="cl-tab-library" type="button" role="tab" aria-selected="false" aria-controls="cl-panel-library" tabindex="-1">词根词缀库 <span class="vocab-total" id="cl-library-total"></span></button>
+      <button class="vocab-tab" id="cl-tab-flash" type="button" role="tab" aria-selected="false" aria-controls="cl-panel-flash" tabindex="-1">闪卡复习</button>
+      <button class="vocab-tab" id="cl-tab-quiz" type="button" role="tab" aria-selected="false" aria-controls="cl-panel-quiz" tabindex="-1">随堂小测</button>
+    </div>
+    <div class="vocab-panel cl-panel" id="cl-panel-article" role="tabpanel" aria-labelledby="cl-tab-article" tabindex="0">
+      <div class="cl-pad" id="cl-article-body"></div>
+    </div>
+    <div class="vocab-panel cl-panel" id="cl-panel-library" role="tabpanel" aria-labelledby="cl-tab-library" tabindex="0" hidden>
+      <div class="cl-pad">
+        <search class="cl-search">
+          <label class="cl-search-label" for="cl-search">搜索词根词缀</label>
+          <input class="input cl-search-input" id="cl-search" type="search" name="cl-search" placeholder="输入词根、中文释义或例词，如 un、否定、discuss" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="cl-search-hint">
+          <p class="field-hint" id="cl-search-hint">支持词根词缀、中文释义、例词或单词搜索。</p>
+        </search>
+        <div class="cl-filters" id="cl-lib-filters" role="group" aria-label="按角色筛选词根词缀库">
+          <button class="cl-filter" type="button" data-cl-lib-role="all" aria-pressed="true">全部</button>
+          <button class="cl-filter" type="button" data-cl-lib-role="prefix" aria-pressed="false">前缀</button>
+          <button class="cl-filter" type="button" data-cl-lib-role="root" aria-pressed="false">词根</button>
+          <button class="cl-filter" type="button" data-cl-lib-role="suffix" aria-pressed="false">后缀</button>
+        </div>
+        <p class="cl-count" id="cl-lib-count">正在加载词根词缀库…</p>
+        <div id="cl-lib-body"></div>
+      </div>
+    </div>
+    <div class="vocab-panel cl-panel" id="cl-panel-flash" role="tabpanel" aria-labelledby="cl-tab-flash" tabindex="0" hidden>
+      <div class="cl-pad" id="cl-flash-body"></div>
+    </div>
+    <div class="vocab-panel cl-panel" id="cl-panel-quiz" role="tabpanel" aria-labelledby="cl-tab-quiz" tabindex="0" hidden>
+      <div class="cl-pad" id="cl-quiz-body"></div>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog settings-dialog" id="settings-dialog" closedby="any" aria-labelledby="settings-title">
+    <div class="vocab-head settings-head">
+      <h1 id="settings-title">设置</h1>
+      <button class="icon-btn vocab-close" id="settings-close" type="button" aria-label="关闭设置">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="vocab-tabs settings-tabs" role="tablist" aria-label="设置分类">
+      <button class="vocab-tab" id="settings-tab-model" type="button" role="tab" aria-selected="true" aria-controls="settings-panel-model">模型设置</button>
+      <button class="vocab-tab" id="settings-tab-level" type="button" role="tab" aria-selected="false" aria-controls="settings-panel-level" tabindex="-1">学习难度</button>
+    </div>
+    <form class="settings-form" id="settings-form" method="post" action="/api/settings" aria-labelledby="settings-title">
+      <div class="settings-body" id="settings-panel-model" role="tabpanel" aria-labelledby="settings-tab-model">
+        <fieldset class="provider-fieldset">
+          <legend>模型来源</legend>
+          <div class="provider-options">
+            <label class="provider-option">
+              <input type="radio" name="provider" id="provider-ollama" value="ollama" checked autofocus>
+              <span><strong>本地 Ollama</strong></span>
+            </label>
+            <label class="provider-option">
+              <input type="radio" name="provider" id="provider-openai" value="openai">
+              <span><strong>OpenAI 兼容</strong></span>
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="openai-fields" id="settings-ollama-fields">
+          <legend>本地 Ollama</legend>
+          <div class="field">
+            <label for="settings-ollama-url">Ollama 地址</label>
+            <input class="input" id="settings-ollama-url" name="ollamaUrl" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false"
+                   placeholder="http://127.0.0.1:11434" aria-describedby="settings-ollama-url-hint">
+            <p class="field-hint" id="settings-ollama-url-hint">留空恢复默认；手机可填电脑的局域网地址，如 http://192.168.1.10:11434。</p>
+          </div>
+        </fieldset>
+
+        <fieldset class="openai-fields" id="settings-openai-fields" disabled>
+          <legend>OpenAI 兼容接口</legend>
+          <div class="field">
+            <label for="settings-base-url">接口地址（Base URL）<span class="req" aria-hidden="true">*</span></label>
+            <input class="input" id="settings-base-url" name="baseUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false"
+                   placeholder="https://api.openai.com/v1" required aria-describedby="settings-base-url-hint">
+            <p class="field-hint" id="settings-base-url-hint">填到 /v1，保存时自动补全 /chat/completions。</p>
+          </div>
+          <div class="field">
+            <label for="settings-api-key">API Key</label>
+            <div class="key-field">
+              <input class="input" id="settings-api-key" name="apiKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false"
+                     placeholder="sk-…" aria-describedby="settings-api-key-hint">
+              <button class="key-toggle" id="settings-key-toggle" type="button" aria-pressed="false" aria-label="显示 API Key">显示</button>
+            </div>
+            <div class="key-meta">
+              <p class="field-hint" id="settings-api-key-hint">只保存在本机，不会回传到页面；本地接口可留空。</p>
+              <button class="link-btn" id="settings-clear-key" type="button" hidden>清除已保存的 Key</button>
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="settings-translate-model">翻译模型<span class="req" aria-hidden="true">*</span></label>
+              <input class="input" id="settings-translate-model" name="translateModel" type="text" list="settings-models" autocomplete="off" autocapitalize="none" spellcheck="false"
+                     placeholder="gpt-4o-mini / deepseek-chat" required aria-describedby="settings-translate-model-hint">
+              <p class="field-hint" id="settings-translate-model-hint">用于逐行翻译和单词释义。</p>
+            </div>
+            <div class="field">
+              <label for="settings-chat-model">例句模型（可选）</label>
+              <input class="input" id="settings-chat-model" name="chatModel" type="text" list="settings-models" autocomplete="off" autocapitalize="none" spellcheck="false"
+                     placeholder="留空则沿用翻译模型" aria-describedby="settings-chat-model-hint">
+              <p class="field-hint" id="settings-chat-model-hint">用于生成例句、音标与语境释义；建议选通用对话模型。</p>
+            </div>
+          </div>
+          <div class="field-grid">
+            <div class="field">
+              <label for="settings-thinking-off">关闭思考</label>
+              <select class="input select" id="settings-thinking-off" name="thinkingOff" aria-describedby="settings-thinking-off-hint">
+                <option value="auto">自动（推荐）</option>
+                <option value="none">不发送（模型默认）</option>
+                <option value="reasoning_effort">reasoning_effort: none</option>
+                <option value="enable_thinking">enable_thinking: false</option>
+                <option value="thinking">thinking.type: disabled</option>
+                <option value="chat_template_kwargs">chat_template_kwargs</option>
+              </select>
+              <p class="field-hint" id="settings-thinking-off-hint">「自动」先正常请求，空回复时依次尝试常见关闭参数，成功后记住。思考模型返回空回复时可在此指定。</p>
+            </div>
+            <div class="field">
+              <span class="field-label">流式输出</span>
+              <label class="check-row" for="settings-stream">
+                <input type="checkbox" id="settings-stream" name="stream" aria-describedby="settings-stream-hint">
+                <span>使用流式响应（stream: true）</span>
+              </label>
+              <p class="field-hint" id="settings-stream-hint">部分网关或思考模型要求流式；默认关闭。</p>
+            </div>
+          </div>
+          <datalist id="settings-models"></datalist>
+        </fieldset>
+      </div>
+      <div class="settings-body" id="settings-panel-level" role="tabpanel" aria-labelledby="settings-tab-level" hidden>
+        <fieldset class="provider-fieldset level-fieldset">
+          <legend>单词学习水平</legend>
+          <div class="level-options">
+            <label class="level-option">
+              <input type="radio" name="level" value="off" checked>
+              <span>
+                <strong>不限</strong>
+                <small>不限制词汇</small>
+              </span>
+            </label>
+            <label class="level-option">
+              <input type="radio" name="level" value="junior">
+              <span>
+                <strong>初中</strong>
+                <small>约 1,985 词</small>
+              </span>
+            </label>
+            <label class="level-option">
+              <input type="radio" name="level" value="senior">
+              <span>
+                <strong>高中</strong>
+                <small>约 3,909 词</small>
+              </span>
+            </label>
+            <label class="level-option">
+              <input type="radio" name="level" value="cet4">
+              <span>
+                <strong>四级</strong>
+                <small>约 5,663 词</small>
+              </span>
+            </label>
+            <label class="level-option">
+              <input type="radio" name="level" value="cet6">
+              <span>
+                <strong>六级</strong>
+                <small>约 7,550 词</small>
+              </span>
+            </label>
+            <label class="level-option">
+              <input type="radio" name="level" value="kaoyan">
+              <span>
+                <strong>考研</strong>
+                <small>约 7,787 词</small>
+              </span>
+            </label>
+            <label class="level-option">
+              <input type="radio" name="level" value="toefl">
+              <span>
+                <strong>托福</strong>
+                <small>约 12,588 词</small>
+              </span>
+            </label>
+            <label class="level-option">
+              <input type="radio" name="level" value="sat">
+              <span>
+                <strong>SAT</strong>
+                <small>约 14,617 词</small>
+              </span>
+            </label>
+          </div>
+          <p class="field-hint">翻译时尽量只用所选水平以内的词；仍超纲的句子会再改写一次，不行就保留原译。词表来自离线词典，逐级累加。</p>
+        </fieldset>
+      </div>
+      <div class="settings-foot">
+        <p class="settings-status" id="settings-status" role="status" aria-live="polite"></p>
+        <div class="settings-actions">
+          <button class="wp-btn" id="settings-reset" type="button">恢复默认</button>
+          <span class="settings-spacer" aria-hidden="true"></span>
+          <button class="wp-btn" id="settings-test" type="button">测试连接</button>
+          <button class="wp-btn wp-btn-primary" id="settings-save" type="submit">保存设置</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+  <div class="visually-hidden" id="live" role="status" aria-live="polite" aria-atomic="true"></div>
+</body>
+</html>

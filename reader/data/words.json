@@ -1,0 +1,250 @@
+{
+ "disappointment": {
+  "display": "disappointment",
+  "mt": "失望；沮丧",
+  "ts": 1798445677513,
+  "phonetic": "/ˌdɪsəˈpɔɪntmənt/",
+  "meaning": "n. 失望；沮丧",
+  "examples": [
+   {
+    "en": "His disappointment was evident when he missed the goal.",
+    "zh": "当他错失进球时，他的失望显而易见。"
+   },
+   {
+    "en": "She hid her disappointment behind a smile.",
+    "zh": "她强颜欢笑地掩饰了自己的失望。"
+   }
+  ],
+  "infoModel": "qwen3.5:latest"
+ },
+ "besides": {
+  "display": "besides",
+  "mt": "此外",
+  "ts": 1798421087538
+ },
+ "resilient": {
+  "display": "resilient",
+  "mt": "有弹性的；恢复力强的",
+  "ts": 1798448455398,
+  "phonetic": "/rɪˈzɪlɪənt/",
+  "meaning": "adj. 弹回的，有弹力的",
+  "examples": [
+   {
+    "en": "Children are often very resilient.",
+    "zh": "儿童的适应力一般都很强"
+   },
+   {
+    "en": "Children are often more resilient than adults think.",
+    "zh": "孩子往往比大人想象的更有韧性。"
+   },
+   {
+    "en": "The city proved resilient after the flood.",
+    "zh": "洪水过后，这座城市展现出了强大的恢复力。"
+   }
+  ],
+  "infoModel": "sensenova-6.9-flash"
+ },
+ "recent": {
+  "display": "recent",
+  "mt": "最近的；最近的",
+  "ts": 1798422171785,
+  "phonetic": "/ˈriːsnt/",
+  "meaning": "adj. 最近的；新近的",
+  "examples": [
+   {
+    "en": "This is my recent impression of the movie.",
+    "zh": "这是我对这部电影最近的感觉。"
+   },
+   {
+    "en": "Recent studies show improved health outcomes.",
+    "zh": "最近的研究显示健康状况有所改善。"
+   }
+  ],
+  "infoModel": "qwen3.5:latest"
+ },
+ "unexpected": {
+  "display": "unexpected",
+  "mt": "意外的；出乎意料的",
+  "ts": 1798422217082,
+  "phonetic": "/ʌnɪkˈspektɪd/",
+  "meaning": "adj. 意外的；出人意料的；未料到的",
+  "examples": [
+   {
+    "en": "The rain was completely unexpected.",
+    "zh": "雨完全出乎意料。"
+   },
+   {
+    "en": "We had an unexpected visitor today.",
+    "zh": "我们今天有意外访客。"
+   }
+  ],
+  "infoModel": "qwen3.5:latest"
+ },
+ "thus": {
+  "display": "thus",
+  "mt": "因此；所以",
+  "ts": 1798422382385,
+  "phonetic": "/ðʌs/",
+  "meaning": "adv. 因此；于是；这样",
+  "examples": [
+   {
+    "en": "He studied hard, thus passing the exam easily.",
+    "zh": "他努力学习，因此轻松通过了考试。"
+   },
+   {
+    "en": "The rain stopped, thus allowing us to go out.",
+    "zh": "雨停了，于是我们可以出去了。"
+   }
+  ],
+  "infoModel": "qwen3.5:latest"
+ },
+ "efficient": {
+  "display": "efficient",
+  "mt": "高效的；有效的",
+  "ts": 1798430312637,
+  "phonetic": "/ɪˈfɪʃnt/",
+  "meaning": "adj. 有效的；效率高的；有能力的",
+  "examples": [
+   {
+    "en": "The new software is efficient and easy to use.",
+    "zh": "这款新软件既高效又易于使用。"
+   },
+   {
+    "en": "He is an efficient worker who finishes tasks quickly.",
+    "zh": "他是一位高效的员工，能迅速完成任务。"
+   }
+  ],
+  "infoModel": "qwen3.5:latest"
+ },
+ "preventing": {
+  "display": "preventing",
+  "mt": "防止；阻止",
+  "ts": 1798430338000
+ },
+ "install": {
+  "display": "install",
+  "mt": "安装；部署",
+  "ts": 1798434928950
+ },
+ "them": {
+  "display": "them",
+  "mt": "它们；代词",
+  "ts": 1798434936011
+ },
+ "stark": {
+  "display": "stark",
+  "phonetic": "/stɑrk/",
+  "meaning": "adj. 赤裸的；严酷的，严峻的；明显的，鲜明的；十足的，极端的\nadv. 十足",
+  "examples": [
+   {
+    "en": "The extreme poverty of the local people is in stark contrast to the wealth of the tourists.",
+    "zh": "当地居民的极度贫困和游客的富裕形成鲜明的对比"
+   },
+   {
+    "en": "The stark landscape stretched for miles without a single tree.",
+    "zh": "荒凉的景色绵延数英里，一棵树也没有。"
+   },
+   {
+    "en": "There is a stark difference between the two plans.",
+    "zh": "这两个方案之间有明显的差别。"
+   }
+  ],
+  "ts": 1798448451124,
+  "infoModel": "sensenova-6.9-flash"
+ },
+ "starkly": {
+  "display": "starkly",
+  "phonetic": "/stɑrk/",
+  "meaning": "adj. 赤裸的；严酷的，严峻的；明显的，鲜明的；十足的，极端的\nadv. 十足",
+  "examples": [
+   {
+    "en": "We are faced with a stark choice.",
+    "zh": "我们面临残酷的选择"
+   },
+   {
+    "en": "The movie shows the stark realities of life in the ghetto.",
+    "zh": "这部影片展示了贫民区生活的严酷现实"
+   },
+   {
+    "en": "In the cold dawn light, the castle looked stark and forbidding.",
+    "zh": "在寒冷的曙光中，城堡看上去了无生气，令人生畏"
+   }
+  ],
+  "ts": 1798515657387
+ },
+ "reviews": {
+  "display": "reviews",
+  "phonetic": "/rɪˈvju/",
+  "meaning": "n. 回顾；复习；评论；检讨；检阅\nv. 回顾；检查；复审",
+  "examples": [
+   {
+    "en": "a journalist who will review the events of the past six months",
+    "zh": "将对过去六个月里所发生的事件进行回顾的记者"
+   },
+   {
+    "en": "The decision will be reviewed by the Supreme Court.",
+    "zh": "这个判决将由最高法院复核"
+   },
+   {
+    "en": "We will review your situation and decide how we can help you.",
+    "zh": "我们会研究你的情况，然后决定如何帮助你"
+   }
+  ],
+  "ts": 1798445694388
+ },
+ "podcast": {
+  "display": "podcast",
+  "mt": "播客（名词）；播客节目（名词）",
+  "ts": 1798448453555,
+  "phonetic": "/ˈpɒdkɑːst/",
+  "meaning": "n. 播客（网络音频节目）；v. 发布播客节目",
+  "examples": [
+   {
+    "en": "She hosts a weekly podcast about cooking.",
+    "zh": "她主持一档每周更新的烹饪播客。"
+   },
+   {
+    "en": "My favorite podcast covers science and history.",
+    "zh": "我最喜欢的播客讲科学和历史。"
+   }
+  ],
+  "infoModel": "sensenova-6.9-flash"
+ },
+ "discrepancy": {
+  "display": "discrepancy",
+  "phonetic": "/dɪsˈkrɛpənsi/",
+  "meaning": "n. 不符合，不一致",
+  "examples": [
+   {
+    "en": "There is a discrepancy between the two reports.",
+    "zh": "两份报告之间存在差异。"
+   },
+   {
+    "en": "The accountant found a small discrepancy in the numbers.",
+    "zh": "会计在数字中发现了一处小出入。"
+   }
+  ],
+  "infoModel": "sensenova-6.9-flash",
+  "ts": 1798448965790
+ },
+ "praised": {
+  "display": "praised",
+  "phonetic": "/prez/",
+  "meaning": "n. 赞扬；称赞；荣耀；崇拜\nv. 赞美，歌颂；表扬",
+  "examples": [
+   {
+    "en": "The film has won praise from audiences and critics alike.",
+    "zh": "那部电影赢得了观众和评论家的一致赞誉"
+   },
+   {
+    "en": "It’s important to give children plenty of praise and encouragement.",
+    "zh": "对小孩子多加表扬和鼓励是很重要的"
+   },
+   {
+    "en": "Gregory was singled out (= he was chosen in particular ) for special praise.",
+    "zh": "格雷戈里被单独给予特别表扬"
+   }
+  ],
+  "ts": 1798449003775
+ }
+}
