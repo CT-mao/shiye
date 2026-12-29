@@ -33,7 +33,7 @@ cd app
 npm ci
 npm run build            # 产出 dist/（esbuild 打包 + 词典 + 词根 + TTS 引擎，约 72 MB）
 npm run test:api         # 95 项：进程内本地 API
-npm run test:browser     # 58 项：headless Chrome 跑真实 dist/
+npm run test:browser     # 59 项：headless Chrome 跑真实 dist/
 ```
 
 - **Android**（Windows / macOS / Linux，需要 JDK 21 + Android SDK 37）：`npm run apk` → `app/android/app/build/outputs/apk/debug/app-debug.apk`（约 150 MB）；真机自动化冒烟 `npm run test:device`（需 `adb` 与一台连接线、已安装 App 的 Android 手机，测试前快照并还原手机数据）。
@@ -46,10 +46,10 @@ npm run test:browser     # 58 项：headless Chrome 跑真实 dist/
 | 命令 | 范围 | 项数 |
 | --- | --- | --- |
 | `node reader/test-server.mjs` | 桌面服务：抓取、翻译流、懒翻译、词典、词根、TTS、设置 | 191 |
-| `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 162 |
+| `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 166 |
 | `npm --prefix app run test:api` | App 进程内本地 API（Node） | 95 |
-| `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程 | 58 |
-| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 57 项） | 57 |
+| `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程 | 59 |
+| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 58 项） | 58 |
 
 各套件会自己起所需端口（9460–9467 等）；设备测试会重启 App，测试期间不要操作手机。
 

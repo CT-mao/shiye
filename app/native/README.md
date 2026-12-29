@@ -34,7 +34,7 @@ The voice encoder (`neutts-voice-encoder-q8_0.gguf`) is not shipped: only voice 
 
 ## Measured on a Pixel 8 (Android 14, arm64-v8a)
 
-`node test-device.mjs` (all 57 checks pass):
+`node test-device.mjs` (all 58 checks pass):
 
 | Call | Text | Audio | First call | Later calls |
 | --- | --- | --- | --- | --- |

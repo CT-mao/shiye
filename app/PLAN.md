@@ -121,9 +121,9 @@
 | M0 桌面版基线 | 抓取 / 翻译 / 朗读 / 查词 / 生词本 / 收藏 / 离线词典 / 词根分类 | ✅ 完成（后续需求已增至 191 + 162 测试） |
 | M1 共享改造 | 可配置 `ollamaUrl`；`DELETE /api/word`；设置弹窗新增 Ollama 地址 | ✅ 完成 |
 | M2 App 运行时 | `src/` 全套、esbuild 打包、TTS 离线化、`dist/` 构建 | ✅ 完成 |
-| M3 自动化测试 | `test-local-api.mjs`（Node，与桌面服务逐字段比对）、`test-browser.mjs`（headless Chrome 跑真实 bundle） | ✅ 95 / 58 通过 |
+| M3 自动化测试 | `test-local-api.mjs`（Node，与桌面服务逐字段比对）、`test-browser.mjs`（headless Chrome 跑真实 bundle） | ✅ 95 / 59 通过 |
 | M4 Android 工程 + APK | `cap add android`、镜像、清单、`assembleDebug` | ✅ 完成（`app-debug.apk` 约 150 MB，含 NeuTTS；不含时为约 70 MB；图标为暖陶土渐变 + 白书页） |
-| M5 真机端到端 | 安装、`adb reverse`、抓取/翻译/查词/TTS/生词本/设置、SQLite 落库、截图 | ✅ Pixel 8（Android 14）真机通过（57 项，含 NeuTTS 原生合成）；模拟器同样通过 |
+| M5 真机端到端 | 安装、`adb reverse`、抓取/翻译/查词/TTS/生词本/设置、SQLite 落库、截图 | ✅ Pixel 8（Android 14）真机通过（58 项，含 NeuTTS 原生合成）；模拟器同样通过 |
 | M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | ✅ CI run 52448458570 成功：`shiye-unsigned-ipa`（54.1 MB） |
 | M7 文档 | 本文件、`app/README.md`、`reader/README.md` 增补 App 章节 | ✅ 完成 |
 
@@ -155,14 +155,15 @@
 
 ## 8. 当前进度（2026-12-29）
 
-- **自动化测试全绿**：`app/test-local-api.mjs` 95 · `app/test-browser.mjs` 58 · `app/test-device.mjs` 57（Pixel 8 / Android 14 / WebView 158）· `reader/test-server.mjs` 191 · `reader/tests/browser-test.mjs` 162。
-- **NeuTTS Mini 1 接入 Android**（已完成）：`app/native/`（JNI + 说明）、`NeuTtsPlugin.java` / `NeuTtsNative.java`、`tts.js` 的 5 个 Neu 音色、`assets/neutts/` 资产与许可、`build.mjs` 的 NOTICE 段；Actions `CT-mao/shiye-neutts-android` run 52444003834 产出 `libneutts.so` / `libneuttsjni.so` / `neutts-data/`；APK 重新构建（约 150 MB）并安装到 Pixel 8，`test-device.mjs` 57 项全绿（见 §4）。
+- **自动化测试全绿**：`app/test-local-api.mjs` 95 · `app/test-browser.mjs` 59 · `app/test-device.mjs` 58（Pixel 8 / Android 14 / WebView 158）· `reader/test-server.mjs` 191 · `reader/tests/browser-test.mjs` 166。
+- **NeuTTS Mini 1 接入 Android**（已完成）：`app/native/`（JNI + 说明）、`NeuTtsPlugin.java` / `NeuTtsNative.java`、`tts.js` 的 5 个 Neu 音色、`assets/neutts/` 资产与许可、`build.mjs` 的 NOTICE 段；Actions `CT-mao/shiye-neutts-android` run 52444003834 产出 `libneutts.so` / `libneuttsjni.so` / `neutts-data/`；APK 重新构建（约 150 MB）并安装到 Pixel 8，`test-device.mjs` 58 项全绿（见 §4）。
 - **iOS 未签名 IPA（已完成，CI）**：`.github/workflows/ios-ipa.yml` 在 `macos-15-intel` + Node 24 上依次完成根 `npm ci`、`node mesm-tts/fetch-web.mjs`（592 个文件 / 71.0 MB）、`app` 的 `npm ci` + `npm run build`、`cap add ios` + `cap sync ios`、`ios-prepare.mjs`（Chrome 在 `/Applications/Google Chrome.app`）、`xcodebuild`（`CODE_SIGNING_ALLOWED=NO`）与打包，run 52448458570 成功，工件 `shiye-unsigned-ipa` 54.1 MB（`app/ios/App/shiye-unsigned.ipa`）。
 - **仓库推送**（已完成）：`D:\html解析` 根初始化为 git 仓库，推送到 public 仓库 `CT-mao/shiye`（`app/`、`reader/`、`mesm-tts/` 脚本与 `web-files.json`、`.github/`、根 `README.md` / `package.json` / `.gitignore`）；`mesm-tts/web/` 约 71 MB 不进仓库，由 `mesm-tts/fetch-web.mjs` 下载（Hugging Face 优先，回退 `hf-mirror.com`，校验大小），iOS workflow 在构建前运行根 `npm ci` + 该脚本（CI 实测 592 个文件、71.0 MB 下载成功）。`reader/data/settings.example.json` 为不含 Key 的模板；个人数据、`cache/`（含 token）、构建产物、模型二进制与 `.so` 均在 `.gitignore` 中。
 - **分批懒翻译**（已完成）：`/api/read` 新增 `from`（起始行索引，默认 0 = 首次打开，翻标题并记阅读历史；`>0` 的续翻不重翻标题、不重复记历史）与 `count`（每次最多翻几行，默认 `BATCH_LINES = 10`，上限 50）；`done` 新增 `next`（第一个未翻行，`-1` = 全部完成）/ `translated` / `total` / `range:[start,to]`，`progress` 带 `range`，`meta.batch` 告知首批行数。首次请求只翻「标题 + 前 10 行」，读到已翻部分末尾时前端带 `from: next` 续翻下一批。每批结束（含停止 / 失败）都把已翻行写进缓存（未翻行为空串；一行都没翻出的请求不写缓存，`refresh` 失败不覆盖旧缓存）；部分缓存再打开只回放已翻行并告知 `next`，完整缓存 `from: 0` 一次性回放（`cached:true, next:-1`），`from` 越界为 no-op。前端：`#line-more` 哨兵行（`继续翻译 · 剩 N 行` / `重试翻译 · 剩 N 行` / `正在翻译第 a–b 行…`）始终插在第一个未翻行前，滚动 / 缩放时距视口 600px 内自动触发；停止翻译后保留骨架行与哨兵，点一下继续；「一键阅读」读到未翻行时由 `waitForLine()` 自动请求下一批并等待；无进展的批次不会自动循环（`stalled`）；新文章总是立即滚到顶部（从历史记录切换文章时不会因为停在文末而立刻连翻几批）。文案：`正在翻译第 11–20 行…`、`已翻译 10 / 49 行 · 下滑继续翻译`、`49 行 · 翻译完成`、`49 行 · 已缓存 · 0.1 s`、`已停止翻译 · 10 / 49 行`、`处理中断：…`。桌面 `reader/server.mjs` 与 App `app/src/core/read.js` 同步实现；`test-server.mjs`、`test-local-api.mjs`、桌面与 App 的 `test-browser.mjs`、`test-device.mjs` 均有断言。
 - **设置弹窗分「模型设置」「学习难度」两个标签页**（已完成）：学习难度 `off | junior | senior | cet4 | cet6 | kaoyan | toefl | sat`，词表取离线词典各词库的累计集合（1,985 → 14,617 词）；非「不限」时翻译提示词追加 `Use only vocabulary within the <EN level> level (...)`，每批译文再对超纲词做一次 best-effort 改写（失败保留原译）；缓存键追加 `|level:<lv>`，切换难度不会误用旧译文。`/api/config` 新增 `levels`（8 项），`/api/settings` 新增 `level`（未知取值 400）。桌面与 App（本地 API + 前端）同步实现，`test-local-api.mjs`、`test-browser.mjs`、`test-device.mjs` 各有断言（设置保存 / 回显 / 方向键切换 / 重启后保留）。
 - **阅读历史**（已完成）：桌面 `reader/lib/history.js` 存 `reader/data/history.json`，App `app/src/core/history.js` 走存储适配器（SQLite 表 `history`，`MemoryStorage` 内存实现）；`/api/read` 在发出 `meta` 之前记录（缓存命中与新鲜翻译都记，失败 / 中断不记），同一 URL 去重移到最前，上限 100 条，独立于译文缓存。路由：`GET /api/history` → `{items}`；`DELETE /api/history?url=…` 删一条（缺 `url` 400「缺少 url」）；`DELETE /api/history` 清空；其他方法 405。前端左上角品牌按钮改为 `<button class="brand" id="brand-btn">`，点击打开「阅读历史」弹窗（当前文章标「正在阅读」、条目删除、底部计数与两次点击确认的清空、空状态 / 加载中 / 失败文案），点条目即打开对应文章（当前这篇只关闭弹窗）。
 - **朗读栏紧凑**（已完成）：≤720px 下 `.reader-bar` 单行 `[▶ 一键阅读] [词汇分类(图标+徽标)] [音色]`，约 55px 高，滚动后仍贴顶只占很少空间；状态文字改为栏底 3px 进度条（`reader-status-text` 隐藏但仍供测试读取），翻译中出现「停止翻译」时临时隐藏分类按钮；`.line` 增加 `scroll-margin-top` 避免高亮行被栏遮住。
+- **音色自定义菜单**（已完成）：去掉原生 `<select id="voice">`（系统弹层不跟纸感主题、各平台长相不一），改为朗读栏里的胶囊按钮 `#voice-btn`（波形图标 + 衬线音色名 `#voice-name` + 箭头）+ `popover="auto"` 菜单 `#voice-menu`（`role="listbox"`，宽屏两列 / 窄屏单列）：按「内置音色 / NeuTTS Mini 1」分组，每项 `role="option"`（id `voice-opt-<id>`、`data-voice`）含字母徽标、音色名、`女声/男声 · US/UK/CN · 中文风格词` 与选中勾；`app.js` 的 `positionVoiceMenu()` 按按钮 `getBoundingClientRect()` 定位（右对齐、下方不足则向上、高度夹在视口内，滚动 / 缩放跟随），`toggle` 同步 `aria-expanded`，键盘 ↑/↓/`Home`/`End`/`Esc`，选中后停朗读、切换 `state.voice`、清音频 URL、提示「音色已切换为 X」，状态栏用 `voiceNameOf()`。桌面、App 与真机测试均改为断言菜单（项数不变：10 / 15）。
 - **单词弹窗**（已完成）：`#word-pop` 改为纵向 flex，头部（单词 / 音标 / ×）固定、正文包进 `.wp-body` 独立滚动，× 始终在右上角；点页面任意空白处或正文里非英文的文字都会关闭卡片（修复了原先检查 `.is-open` 类导致 Popover API 下不生效的问题，并用 `composedPath()` 判断点击是否落在卡片内），点另一个英文单词则切换到那个词。
 - **启动图标**（已完成）：底色从深砖红改到高亮橙渐变都试过，最终取两者之间的暖陶土渐变 `#e07a3a → #d66534 → #c44e2f` + 白书页——够鲜明，又不和纸感明暗主题打架。页面 `.brand-mark`、`favicon.svg`、Android 启动图标（含 `<monochrome>` 层）与 iOS `AppIcon-1024.png` 全部出自 `app/scripts/make-icons.mjs` 的同一渐变；脚本会先校验 `index.html` 的渐变色与 `STOPS` 一致，不一致直接报错，`test-server.mjs` 另有「favicon 与页面品牌图标同渐变」断言。
 - **触控反馈**（已完成）：`style.css` 全局 `-webkit-tap-highlight-color: transparent`，去掉 Android WebView 点按控件时的默认蓝灰色矩形；按钮自身的 `:active` 位移 / 缩放保留，键盘 `:focus-visible` 轮廓不变。
@@ -181,8 +182,8 @@
 | `reader/test-server.mjs` | 桌面服务端全部路由（mock 模型，不依赖 Ollama） | `node reader/test-server.mjs` |
 | `reader/tests/browser-test.mjs` | 桌面版界面端到端（需 8081 服务 + Ollama） | `node reader/tests/browser-test.mjs` |
 | `app/test-local-api.mjs` | App 本地 API；桌面服务在线时逐字段比对响应 | `cd app && npm run test:api` |
-| `app/test-browser.mjs` | 真实 `dist/` 在 headless Chrome 里的全流程（桥接、词典、设置含学习难度、抓取 + 分批懒翻译与滚动续翻、阅读历史、词卡固定头部与点空白关闭、生词本、收藏、分类、TTS、朗读） | `cd app && npm run build && npm run test:browser` |
-| `app/test-device.mjs` | 真机 / 模拟器上的已安装 App：原生网络栈、分批懒翻译（首批 10 行、滚动续翻、停止后点哨兵继续）、SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、WebView 内的 TTS worker、NeuTTS 原生合成（`arm64-v8a` 设备：插件状态 + Amelia / Wei 各一段 WAV；其他 ABI 跳过）、朗读、单行朗读栏、阅读历史弹窗、无控制台错误 | `cd app && npm run test:device` |
+| `app/test-browser.mjs` | 真实 `dist/` 在 headless Chrome 里的全流程（桥接、词典、设置含学习难度、抓取 + 分批懒翻译与滚动续翻、阅读历史、音色自定义菜单、词卡固定头部与点空白关闭、生词本、收藏、分类、TTS、朗读） | `cd app && npm run build && npm run test:browser` |
+| `app/test-device.mjs` | 真机 / 模拟器上的已安装 App：原生网络栈、分批懒翻译（首批 10 行、滚动续翻、停止后点哨兵继续）、SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、WebView 内的 TTS worker、NeuTTS 原生合成（`arm64-v8a` 设备：插件状态 + Amelia / Wei 各一段 WAV；其他 ABI 跳过）、朗读、单行朗读栏、音色自定义菜单、阅读历史弹窗、无控制台错误 | `cd app && npm run test:device` |
 
 保留端口：桌面服务端测试 9460（主）/ 9461–9464（子进程）、桌面浏览器 9444/9455/9456/9445、App 浏览器 9465/9466/9446、设备测试 9467/9222。Ollama 未运行时，`test-local-api.mjs` 会跳过 4 项依赖模型的用例。
 

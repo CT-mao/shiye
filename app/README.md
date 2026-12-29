@@ -25,8 +25,8 @@ app/
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
 ├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android 原生语音，见 native/README.md）
 ├─ test-local-api.mjs    Node 测试：本地 API（95 项；桌面服务在线时逐字段比对）
-├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（58 项）
-├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（57 项；开测前快照、结束后还原手机数据）
+├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（59 项）
+├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（58 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
 └─ ios/                  cap add ios 生成的工程（Info.plist 与 AppIcon 已备好；SPM 链接需在 macOS 上 cap sync）
@@ -46,7 +46,7 @@ cd app
 npm install          # 已装好可跳过
 npm run build        # 产出 dist/（约 0.3 s）
 npm run test:api     # 95 项
-npm run test:browser # 58 项（需 Ollama 在线；否则会跳过相关用例）
+npm run test:browser # 59 项（需 Ollama 在线；否则会跳过相关用例）
 ```
 
 ## Android：构建 APK
@@ -83,11 +83,11 @@ adb reverse tcp:11434 tcp:11434               # 脚本也会自己再设一次
 npm run test:device                           # 可选：-- --serial=<设备序列号> --no-restart
 ```
 
-脚本（`test-device.mjs`）在电脑上起测试文章（9467，经 `adb reverse` 给手机；除短文章 `/` 外另有 17 行的 `/lazy` 与 `/stop` 两篇长文章），用 Chrome DevTools Protocol 驱动已安装的 App：启动与桥接、离线词典 / 词根、设置弹窗测试连接与保存、学习难度两个标签页（选「初中」保存、回显、重启后保留、切回「不限」）、原生网络栈抓取 + 翻译流、**分批懒翻译**（首批只翻 10 行并停在「继续翻译 · 剩 7 行」、滚到哨兵行后自动续翻直到 `17 行 · 翻译完成`、翻译途中停止后点哨兵行从断点继续）、阅读历史（品牌按钮打开、当前文章第一、点当前条目保持页面）、手机单行朗读栏（播放与音色同一行、滚动后仍约 55px）、单词卡（词典释义、例句、词根、头部 × 在正文滚动后位置不变、点空白关闭）、生词本、收藏、分类、TTS（heart 与 wren 各合成一段 WAV）、NeuTTS 原生合成（`neu-amelia` 英文、`neu-wei` 中文各合成一段 24 kHz WAV，并检查插件状态：5 个音色、遥测关闭）、真实朗读（高亮、跳过未翻译的中文作者行、停止）、强制停止后重启验证 SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、控制台无错误。截图在 `out/device/`。多台设备时用 `--serial=` 或环境变量 `ANDROID_SERIAL` 指定；真机优先于模拟器。
+脚本（`test-device.mjs`）在电脑上起测试文章（9467，经 `adb reverse` 给手机；除短文章 `/` 外另有 17 行的 `/lazy` 与 `/stop` 两篇长文章），用 Chrome DevTools Protocol 驱动已安装的 App：启动与桥接、离线词典 / 词根、设置弹窗测试连接与保存、学习难度两个标签页（选「初中」保存、回显、重启后保留、切回「不限」）、原生网络栈抓取 + 翻译流、**分批懒翻译**（首批只翻 10 行并停在「继续翻译 · 剩 7 行」、滚到哨兵行后自动续翻直到 `17 行 · 翻译完成`、翻译途中停止后点哨兵行从断点继续）、阅读历史（品牌按钮打开、当前文章第一、点当前条目保持页面）、手机单行朗读栏（播放与音色同一行、滚动后仍约 55px）、音色自定义菜单（分组、在屏内打开、选 Wren 后菜单关闭且按钮更新、再切回 Heart）、单词卡（词典释义、例句、词根、头部 × 在正文滚动后位置不变、点空白关闭）、生词本、收藏、分类、TTS（heart 与 wren 各合成一段 WAV）、NeuTTS 原生合成（`neu-amelia` 英文、`neu-wei` 中文各合成一段 24 kHz WAV，并检查插件状态：5 个音色、遥测关闭）、真实朗读（高亮、跳过未翻译的中文作者行、停止）、强制停止后重启验证 SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、控制台无错误。截图在 `out/device/`。多台设备时用 `--serial=` 或环境变量 `ANDROID_SERIAL` 指定；真机优先于模拟器。
 
 脚本会先清空手机上的生词本与收藏来保证断言稳定，所以**开测前先快照**这些数据（生词本、收藏、学习难度、Ollama 地址、历史条数），结束时原样写回并删掉所有测试文章（`http://127.0.0.1:9467/…`）的历史记录；测试运行期间不要操作手机（按 HOME / 点屏幕会打断断言）。
 
-已验证：Pixel 8（Android 14，WebView 158）57 项全部通过（含 NeuTTS：Amelia 首次加载 0.7 s + 合成 3.2 s 语音 0.26 s，Wei 合成 3.1 s 语音 0.31 s）；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测（模拟器没有 arm64 NeuTTS 库，NeuTTS 三项跳过，音色为 10 个）。
+已验证：Pixel 8（Android 14，WebView 158）58 项全部通过（含 NeuTTS：Amelia 首次加载 0.7 s + 合成 3.2 s 语音 0.26 s，Wei 合成 3.1 s 语音 0.31 s）；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测（模拟器没有 arm64 NeuTTS 库，NeuTTS 三项跳过，音色为 10 个）。
 
 ### 模拟器
 

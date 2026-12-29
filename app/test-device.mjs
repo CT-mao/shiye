@@ -213,7 +213,7 @@ const booted = await waitFor(`(() => { const t = document.getElementById('engine
 console.log('  engine:', booted)
 ok(!!booted && /就绪/.test(booted), 'app boots on the device: engine pill filled (Ollama reachable via adb reverse)', booted || '')
 ok(await evaluate(`String(window.fetch.name) === 'patchedFetch'`), 'fetch is bridged to the in-app local API')
-const voiceIds = await evaluate(`[...document.querySelectorAll('#voice option')].map((o) => o.value)`)
+const voiceIds = await evaluate(`[...document.querySelectorAll('#voice-menu [role="option"]')].map((o) => o.dataset.voice)`)
 ok(ARM64 ? voiceIds.length === 15 && ['neu-amelia', 'neu-oscar', 'neu-wei', 'neu-mei', 'neu-hao'].every((id) => voiceIds.includes(id)) : voiceIds.length === 10, ARM64 ? 'voice picker lists 15 voices (10 built-in + 5 NeuTTS)' : 'voice picker lists the 10 built-in voices (no arm64-v8a here, NeuTTS skipped)', voiceIds.slice(10).join(', '))
 // start from an empty vocabulary book and no favourite examples (data left by an earlier run would flip the
 // "add to vocabulary book" button into its "移出" state) so the assertions below are deterministic.
@@ -386,7 +386,7 @@ ok(
 const mBar = await evaluate(`(() => {
   const bar = document.querySelector('.reader-bar').getBoundingClientRect()
   const play = document.getElementById('play-btn').getBoundingClientRect()
-  const voice = document.getElementById('voice').getBoundingClientRect()
+  const voice = document.getElementById('voice-btn').getBoundingClientRect()
   const classify = document.getElementById('classify-btn').getBoundingClientRect()
   const mid = (r) => r.top + r.height / 2
   return {
@@ -401,8 +401,44 @@ const mBar = await evaluate(`(() => {
 console.log('  reader bar:', JSON.stringify(mBar))
 ok(
   mBar.playVoiceSameRow && mBar.classifySameRow && mBar.barHeight < 64 && mBar.voiceRight <= mBar.vw && !mBar.overflow,
-  'phone: play button and voice select share one compact sticky row',
+  'phone: play button and voice picker share one compact sticky row',
   `${mBar.barHeight}px tall`,
+)
+
+/* ---------- 3d. voice picker: a themed menu (not the native <select> popup) ---------- */
+
+const vp = await evaluate(`(async () => {
+  const btn = document.getElementById('voice-btn')
+  const menu = document.getElementById('voice-menu')
+  btn.click()
+  await new Promise((r) => setTimeout(r, 350))
+  const m = menu.getBoundingClientRect()
+  return {
+    open: menu.matches(':popover-open'),
+    items: menu.querySelectorAll('[role="option"]').length,
+    groups: [...menu.querySelectorAll('.vm-group-title')].map((t) => t.innerText),
+    selected: menu.querySelector('[role="option"][aria-selected="true"]')?.dataset.voice || '',
+    left: Math.round(m.left), top: Math.round(m.top), right: Math.round(m.right), bottom: Math.round(m.bottom),
+    vw: document.documentElement.clientWidth, vh: window.innerHeight,
+    themed: !document.getElementById('voice'),
+  }
+})()`)
+console.log('  voice menu:', JSON.stringify(vp))
+await shot('03g-voice-menu')
+const vpPick = await evaluate(`(async () => {
+  document.getElementById('voice-opt-wren').click()
+  await new Promise((r) => setTimeout(r, 250))
+  const wren = { name: document.getElementById('voice-name').innerText, closed: !document.getElementById('voice-menu').matches(':popover-open'), expanded: document.getElementById('voice-btn').getAttribute('aria-expanded') }
+  document.getElementById('voice-btn').click()
+  await new Promise((r) => setTimeout(r, 300))
+  document.getElementById('voice-opt-heart').click()
+  await new Promise((r) => setTimeout(r, 250))
+  return { ...wren, back: document.getElementById('voice-name').innerText }
+})()`)
+ok(
+  vp.open && vp.themed && vp.selected === 'heart' && vp.items === (ARM64 ? 15 : 10) && vp.left >= 0 && vp.top >= 0 && vp.right <= vp.vw && vp.bottom <= vp.vh && vpPick.name === 'Wren' && vpPick.closed && vpPick.expanded === 'false' && vpPick.back === 'Heart',
+  'voice picker: themed menu opens on screen, picking Wren closes it and switches the pill, then back to Heart',
+  `${vp.items} items · groups ${vp.groups.join(' / ')} · ${vp.left},${vp.top}–${vp.right},${vp.bottom} in ${vp.vw}×${vp.vh}`,
 )
 await evaluate(`window.scrollTo({ top: 1500, behavior: 'instant' })`)
 await sleep(400)
@@ -722,7 +758,7 @@ if (RESTART) {
   const ev2 = async (expression) => { const r = await send2('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value }
   await send2('Runtime.enable')
   await send2('Page.enable')
-  const again = await (async () => { for (let i = 0; i < 80; i++) { const v = await ev2(`window.fetch.name === 'patchedFetch' && document.querySelectorAll('#voice option').length === 15 && !document.getElementById('view-hero').hidden`); if (v) return true; await sleep(250) } return false })()
+  const again = await (async () => { for (let i = 0; i < 80; i++) { const v = await ev2(`window.fetch.name === 'patchedFetch' && document.querySelectorAll('#voice-menu [role="option"]').length === 15 && !document.getElementById('view-hero').hidden`); if (v) return true; await sleep(250) } return false })()
   ok(again, 'app relaunched after force-stop')
   const after = await ev2(`(async () => { const j = await (await fetch('/api/settings')).json(); const h = (await (await fetch('/api/history')).json()).items; return { vocab: (await (await fetch('/api/vocab')).json()).count, favs: (await (await fetch('/api/favorites')).json()).count, history: h.length, historyTop: h[0]?.url || '', settings: j.ollamaUrl, level: j.level, cache: [...(await (await fetch('/api/vocab')).json()).words].map((w) => w.word) } })()`)
   console.log('  before restart:', JSON.stringify(before), '· after:', JSON.stringify(after))

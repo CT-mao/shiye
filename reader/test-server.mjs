@@ -965,7 +965,7 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
     // A first batch stopped before the first line must not leave an empty cache entry behind.
     mockState.requests.length = 0
     mockState.delay = 1500
-    const abortUrl = FIX_URL + 'aborted'
+    const abortUrl = FIX_URL + 'aborted-' + Date.now().toString(36) // fresh path: a leftover entry from an earlier run must not decide this check
     const acAbort = new AbortController()
     const pendingRead = fetch(CHILD + '/api/read', {
       method: 'POST',

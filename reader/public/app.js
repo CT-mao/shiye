@@ -24,7 +24,11 @@ const el = {
   status: $('reader-status'),
   progress: $('translate-progress'),
   stopRead: $('stop-read'),
-  voice: $('voice'),
+  voiceBtn: $('voice-btn'),
+  voiceName: $('voice-name'),
+  voiceMenu: $('voice-menu'),
+  voiceGroups: $('voice-groups'),
+  voiceCount: $('voice-count'),
   classifyBtn: $('classify-btn'),
   classifyBadge: $('classify-badge'),
   lines: $('lines'),
@@ -134,6 +138,7 @@ const state = {
   settingsTesting: false,
   model: '',
   voice: 'heart',
+  voices: [],
   doc: null,
   en: [],
   titleEn: '',
@@ -255,14 +260,10 @@ async function loadConfig() {
     }
     el.enginePill.hidden = false
 
-    if (!el.voice.options.length) {
-      for (const v of cfg.voices) {
-        const o = new Option(`${v.name} · ${v.gender === 'female' ? '女声' : '男声'} ${v.accent.toUpperCase()}`, v.id)
-        o.title = [v.about, v.tag].filter(Boolean).join(' · ')
-        el.voice.add(o)
-      }
+    if (!state.voices.length) {
+      state.voices = cfg.voices || []
       state.voice = cfg.tts?.defaultVoice || 'heart'
-      el.voice.value = state.voice
+      renderVoiceMenu()
     }
 
     if (matchMedia('(max-width: 620px)').matches) el.input.placeholder = '粘贴文章链接…'
@@ -628,6 +629,263 @@ function bindLightDismiss(dialog) {
   })
 }
 
+/* ---------- voice picker ---------- */
+// A custom menu instead of a native <select>: the OS popup ignores the paper theme and looks different on every
+// platform. The trigger is a small pill in the reader bar; the menu is an anchored popover (light-dismiss, Esc).
+
+// Short Chinese flavour for the voices.json tags (falls back to the tag itself).
+const VOICE_FLAVOR = {
+  'The original': '原版',
+  'Built-in': '默认',
+  Soft: '柔和',
+  Calm: '沉稳',
+  Warm: '温暖',
+  Bright: '明快',
+  Resonant: '浑厚',
+  Lively: '活泼',
+  Crisp: '干脆',
+  Gentle: '轻柔',
+  NeuTTS: '神经语音',
+}
+
+const isNeuVoice = (v) => String(v.engine || '').startsWith('neutts')
+
+function voiceById(id) {
+  return state.voices.find((v) => v.id === id) || null
+}
+
+function voiceNameOf(id) {
+  return voiceById(id)?.name || id || ''
+}
+
+function voiceMeta(v) {
+  return [v.gender === 'female' ? '女声' : '男声', String(v.accent || '').toUpperCase(), VOICE_FLAVOR[v.tag] || v.tag || '']
+    .filter(Boolean)
+    .join(' · ')
+}
+
+const CHECK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.3 4.3L19 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+
+function renderVoiceMenu() {
+  const groups = [
+    { key: 'builtin', title: '内置音色', sub: 'mesm-tts · 打包在应用里' },
+    { key: 'neu', title: 'NeuTTS Mini 1', sub: '神经语音 · 仅在手机上' },
+  ]
+  el.voiceGroups.replaceChildren()
+  let total = 0
+  for (const g of groups) {
+    const items = state.voices.filter((v) => isNeuVoice(v) === (g.key === 'neu'))
+    if (!items.length) continue
+    total += items.length
+    const wrap = document.createElement('div')
+    wrap.className = 'vm-group'
+    wrap.setAttribute('role', 'group')
+    wrap.setAttribute('aria-labelledby', `vm-${g.key}-title`)
+    const head = document.createElement('p')
+    head.className = 'vm-group-head'
+    const title = document.createElement('span')
+    title.className = 'vm-group-title'
+    title.id = `vm-${g.key}-title`
+    title.textContent = g.title
+    const sub = document.createElement('span')
+    sub.className = 'vm-group-sub'
+    sub.textContent = g.sub
+    head.append(title, sub)
+    const list = document.createElement('div')
+    list.className = 'vm-list'
+    for (const v of items) list.append(voiceOption(v))
+    wrap.append(head, list)
+    el.voiceGroups.append(wrap)
+  }
+  el.voiceCount.textContent = `${total} 个`
+  syncVoicePicker()
+}
+
+function voiceOption(v) {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'vm-item'
+  b.id = `voice-opt-${v.id}`
+  b.dataset.voice = v.id
+  b.setAttribute('role', 'option')
+  b.setAttribute('aria-selected', 'false')
+  b.tabIndex = -1
+  b.title = [v.about, v.tag].filter(Boolean).join(' · ')
+  const mark = document.createElement('span')
+  mark.className = 'vm-mark'
+  mark.setAttribute('aria-hidden', 'true')
+  mark.textContent = (v.name || v.id || '?').charAt(0).toUpperCase()
+  const text = document.createElement('span')
+  text.className = 'vm-text'
+  const name = document.createElement('span')
+  name.className = 'vm-name'
+  name.lang = 'en'
+  name.textContent = v.name || v.id
+  const meta = document.createElement('span')
+  meta.className = 'vm-meta'
+  meta.textContent = voiceMeta(v)
+  text.append(name, meta)
+  const check = document.createElement('span')
+  check.className = 'vm-check'
+  check.setAttribute('aria-hidden', 'true')
+  check.innerHTML = CHECK_SVG
+  b.append(mark, text, check)
+  return b
+}
+
+function syncVoicePicker() {
+  const cur = voiceById(state.voice)
+  const name = cur?.name || state.voice
+  const label = cur ? `朗读音色：${name} · ${voiceMeta(cur)}` : `朗读音色：${name}`
+  el.voiceName.textContent = name
+  el.voiceBtn.title = label
+  el.voiceBtn.setAttribute('aria-label', label)
+  for (const b of el.voiceGroups.querySelectorAll('.vm-item')) {
+    const on = b.dataset.voice === state.voice
+    b.setAttribute('aria-selected', String(on))
+    b.tabIndex = on ? 0 : -1
+  }
+}
+
+function isVoiceMenuOpen() {
+  try {
+    return el.voiceMenu.matches(':popover-open')
+  } catch {
+    return el.voiceMenu.classList.contains('is-open')
+  }
+}
+
+function voiceMenuItems() {
+  return [...el.voiceGroups.querySelectorAll('.vm-item')]
+}
+
+function openVoiceMenu() {
+  if (!state.voices.length || isVoiceMenuOpen()) return
+  syncVoicePicker()
+  const pop = el.voiceMenu
+  if (typeof pop.showPopover === 'function' && 'popover' in HTMLElement.prototype) {
+    try {
+      pop.showPopover()
+    } catch {}
+  } else {
+    pop.classList.add('is-open')
+  }
+  el.voiceBtn.setAttribute('aria-expanded', 'true')
+  positionVoiceMenu()
+  const items = voiceMenuItems()
+  const cur = items.find((b) => b.dataset.voice === state.voice) || items[0]
+  cur?.focus({ preventScroll: true })
+}
+
+function closeVoiceMenu(focusBtn = false) {
+  const pop = el.voiceMenu
+  if (isVoiceMenuOpen()) {
+    if (typeof pop.hidePopover === 'function' && 'popover' in HTMLElement.prototype) pop.hidePopover()
+    else pop.classList.remove('is-open')
+  }
+  el.voiceBtn.setAttribute('aria-expanded', 'false')
+  if (focusBtn) el.voiceBtn.focus({ preventScroll: true })
+}
+
+function positionVoiceMenu() {
+  if (!isVoiceMenuOpen()) return
+  const pop = el.voiceMenu
+  const r = el.voiceBtn.getBoundingClientRect()
+  const vw = document.documentElement.clientWidth
+  const vh = window.innerHeight
+  const gap = 8
+  if (r.bottom < 0 || r.top > vh) {
+    closeVoiceMenu()
+    return
+  }
+  // Prefer the space below the bar; cap the height to what is really free so the list never runs off screen.
+  const below = vh - r.bottom - gap * 2
+  const above = r.top - gap * 2
+  const placeBelow = below >= 220 || below >= above
+  pop.style.maxHeight = Math.max(120, Math.floor(placeBelow ? below : above)) + 'px'
+  const pr = pop.getBoundingClientRect()
+  const pw = pr.width || 300
+  const ph = pr.height || 320
+  let left = r.right - pw
+  left = Math.max(gap, Math.min(left, vw - pw - gap))
+  const top = placeBelow ? r.bottom + gap : r.top - gap - ph
+  pop.style.left = Math.round(left) + 'px'
+  pop.style.top = Math.round(Math.max(gap, Math.min(top, vh - ph - gap))) + 'px'
+}
+
+function chooseVoice(id, focusBtn = true) {
+  if (!voiceById(id)) return
+  const wasPlaying = state.playing
+  if (wasPlaying) stopPlayback(false)
+  const changed = state.voice !== id
+  state.voice = id
+  if (changed) clearAudioUrls()
+  syncVoicePicker()
+  const name = voiceNameOf(id)
+  if (changed) {
+    announce(`音色已切换为 ${name}`)
+    if (state.doc && !state.reading && !wasPlaying) setStatus(`${state.doc.lines.length} 行 · 音色 ${name}`)
+  }
+  closeVoiceMenu(focusBtn)
+}
+
+function bindVoicePicker() {
+  // A press on the pill while the menu is open: the browser's light dismiss (auto popover) may already have closed it
+  // before `click` arrives, so remember whether it was open at press time; otherwise the click would reopen it.
+  let wasOpenAtPress = false
+  el.voiceBtn.addEventListener('pointerdown', () => {
+    wasOpenAtPress = isVoiceMenuOpen()
+  })
+  el.voiceBtn.addEventListener('click', () => {
+    const open = isVoiceMenuOpen()
+    if (open || wasOpenAtPress) closeVoiceMenu()
+    else openVoiceMenu()
+    wasOpenAtPress = false
+  })
+  el.voiceGroups.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('.vm-item') : null
+    if (b?.dataset.voice) chooseVoice(b.dataset.voice)
+  })
+  el.voiceMenu.addEventListener('toggle', (e) => {
+    el.voiceBtn.setAttribute('aria-expanded', String(e.newState === 'open'))
+  })
+  el.voiceMenu.addEventListener('keydown', (e) => {
+    const items = voiceMenuItems()
+    const i = items.indexOf(document.activeElement)
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      if (!items.length) return
+      const step = e.key === 'ArrowDown' ? 1 : -1
+      items[i < 0 ? (step > 0 ? 0 : items.length - 1) : (i + step + items.length) % items.length].focus()
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault()
+      items[e.key === 'Home' ? 0 : items.length - 1]?.focus()
+    }
+  })
+  // Fallback for browsers without the Popover API: outside click / Esc close the menu.
+  document.addEventListener('click', (e) => {
+    if (!isVoiceMenuOpen()) return
+    const path = e.composedPath()
+    if (path.includes(el.voiceMenu) || path.includes(el.voiceBtn)) return
+    closeVoiceMenu()
+  })
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isVoiceMenuOpen()) closeVoiceMenu(true)
+  })
+  window.addEventListener(
+    'scroll',
+    (e) => {
+      if (!isVoiceMenuOpen()) return
+      if (e.target instanceof Node && el.voiceMenu.contains(e.target)) return
+      positionVoiceMenu()
+    },
+    true,
+  )
+  window.addEventListener('resize', () => {
+    if (isVoiceMenuOpen()) positionVoiceMenu()
+  })
+}
+
 /* ---------- events ---------- */
 
 function bindEvents() {
@@ -668,16 +926,7 @@ function bindEvents() {
   bindWordLookup()
   bindVocab()
 
-  el.voice.addEventListener('change', () => {
-    const wasPlaying = state.playing
-    if (wasPlaying) stopPlayback(false)
-    state.voice = el.voice.value
-    clearAudioUrls()
-    const name = el.voice.selectedOptions[0]?.textContent.split(' · ')[0] || state.voice
-    announce(`音色已切换为 ${name}`)
-    if (state.doc && !state.reading && !wasPlaying) setStatus(`${state.doc.lines.length} 行 · 音色 ${name}`)
-  })
-
+  bindVoicePicker()
   el.model.addEventListener('change', () => {
     state.model = el.model.value
   })
@@ -3458,7 +3707,7 @@ function setActive(i) {
 }
 
 function setPlayStatus(i) {
-  const voiceName = el.voice.selectedOptions[0]?.textContent.split(' · ')[0] || ''
+  const voiceName = voiceNameOf(state.voice)
   setStatus(`正在朗读 ${String(i + 1).padStart(2, '0')} / ${state.doc.lines.length} · ${voiceName}`)
 }
 

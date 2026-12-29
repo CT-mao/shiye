@@ -213,7 +213,7 @@ console.log('  engine:', booted)
 ok(!!booted && /就绪|OpenAI 兼容/.test(booted), 'app boots: config loaded, engine pill filled', booted || '')
 ok(await evaluate(`String(window.fetch.name) === 'patchedFetch'`), 'fetch is bridged to the local API')
 ok(await evaluate(`['#submit-btn', '#settings-btn', '#brand-btn', '#theme-toggle', '#model', '#url'].every((s) => { const el = document.querySelector(s); return el && getComputedStyle(el).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)' })`), 'controls draw no WebView tap highlight (transparent)')
-ok((await evaluate(`document.querySelectorAll('#voice option').length`)) === 10, 'voice picker lists 10 voices')
+ok((await evaluate(`!document.getElementById('voice') && document.querySelectorAll('#voice-menu [role="option"]').length`)) === 10, 'voice picker: 10 voices in the custom menu (no native select)')
 
 const cfg = (await api('GET', '/api/config')).j
 ok(cfg.voices.length === 10 && cfg.features.dictionary === true && cfg.features.roots === true, 'bridge /api/config: 10 voices, dictionary + roots on', `${cfg.provider} · ${cfg.defaultModel}`)
@@ -552,7 +552,15 @@ await sleep(400)
 s = await status()
 ok(s.includes('已停止朗读'), 'playback stopped', s)
 
-await evaluate(`(() => { const v = document.getElementById('voice'); v.value = 'edwin'; v.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+const vOpen = await evaluate(`(async () => {
+  document.getElementById('voice-btn').click()
+  await new Promise((r) => setTimeout(r, 200))
+  const menu = document.getElementById('voice-menu')
+  const m = menu.getBoundingClientRect()
+  return { open: menu.matches(':popover-open'), options: menu.querySelectorAll('[role="option"]').length, selected: menu.querySelector('[role="option"][aria-selected="true"]')?.dataset.voice || '', inView: m.left >= 0 && m.top >= 0 && m.right <= document.documentElement.clientWidth && m.bottom <= window.innerHeight }
+})()`)
+ok(vOpen.open && vOpen.options === 10 && vOpen.selected === 'heart' && vOpen.inView, 'voice picker: themed menu opens in view with Heart checked', JSON.stringify(vOpen))
+await evaluate(`document.getElementById('voice-opt-edwin').click()`)
 await sleep(250)
 await clickSelector('#play-btn')
 s = await waitStatus((t) => t.startsWith('正在朗读'), 40000)

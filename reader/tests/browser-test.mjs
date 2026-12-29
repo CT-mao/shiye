@@ -299,7 +299,7 @@ try {
   await sleep(1200)
   ok((await evaluate(`!!document.querySelector('.hero h1')`)) && !(await evaluate(`document.getElementById('view-hero').hidden`)), 'hero visible')
   ok((await evaluate(`['#submit-btn', '#settings-btn', '#brand-btn', '#theme-toggle', '#model', '#url'].every((s) => { const el = document.querySelector(s); return el && getComputedStyle(el).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)' })`)), 'controls draw no WebView tap highlight (transparent)')
-  ok((await evaluate(`document.getElementById('voice').options.length`)) === 10, 'voice options', String(await evaluate(`document.getElementById('voice').options.length`)))
+  ok((await evaluate(`!document.getElementById('voice') && document.querySelectorAll('#voice-menu [role="option"]').length`)) === 10, 'voice options: 10 in the custom picker menu (no native select)', String(await evaluate(`document.querySelectorAll('#voice-menu [role="option"]').length`)))
   ok((await evaluate(`document.getElementById('model').options.length`)) >= 1, 'model options')
   await shot('01-hero-light')
 
@@ -1527,9 +1527,27 @@ try {
   s = await status()
   ok(s.includes('已停止朗读'), 'playback stopped', s)
 
-  // switch voice and play again
-  await evaluate(`(() => { const v = document.getElementById('voice'); v.value = 'edwin'; v.dispatchEvent(new Event('change', { bubbles: true })); })()`)
+  // switch voice and play again: open the themed voice menu, check it, pick Edwin
+  await clickVisible('#voice-btn')
   await sleep(250)
+  const vMenu = await evaluate(`(() => {
+    const menu = document.getElementById('voice-menu')
+    const m = menu.getBoundingClientRect()
+    return {
+      open: menu.matches(':popover-open'),
+      expanded: document.getElementById('voice-btn').getAttribute('aria-expanded'),
+      options: menu.querySelectorAll('[role="option"]').length,
+      selected: menu.querySelector('[role="option"][aria-selected="true"]')?.dataset.voice || '',
+      inView: m.left >= 0 && m.top >= 0 && m.right <= document.documentElement.clientWidth && m.bottom <= window.innerHeight,
+    }
+  })()`)
+  console.log('  voice menu:', JSON.stringify(vMenu))
+  ok(vMenu.open && vMenu.expanded === 'true' && vMenu.options === 10 && vMenu.selected === 'heart' && vMenu.inView, 'voice picker: themed popover menu opens in view with the current voice checked', `${vMenu.options} options`)
+  await shot('04b-voice-menu')
+  await clickVisible('#voice-opt-edwin')
+  await sleep(250)
+  const vPicked = await evaluate(`({ name: document.getElementById('voice-name').innerText, open: document.getElementById('voice-menu').matches(':popover-open'), expanded: document.getElementById('voice-btn').getAttribute('aria-expanded') })`)
+  ok(vPicked.name === 'Edwin' && !vPicked.open && vPicked.expanded === 'false', 'picking a voice closes the menu and shows it on the pill', vPicked.name)
   await clickSelector('#play-btn')
   s = await waitStatus((t) => t.startsWith('正在朗读'), 20000)
   ok(s.includes('Edwin'), 'edwin voice playing', s)
@@ -1569,7 +1587,7 @@ try {
   const mBar = await evaluate(`(() => {
     const bar = document.querySelector('.reader-bar').getBoundingClientRect()
     const play = document.getElementById('play-btn').getBoundingClientRect()
-    const voice = document.getElementById('voice').getBoundingClientRect()
+    const voice = document.getElementById('voice-btn').getBoundingClientRect()
     const classify = document.getElementById('classify-btn').getBoundingClientRect()
     const mid = (r) => r.top + r.height / 2
     return {
@@ -1584,7 +1602,7 @@ try {
   console.log('  mobile reader bar:', JSON.stringify(mBar))
   ok(
     mBar.playVoiceSameRow && mBar.classifySameRow && mBar.barHeight < 64 && mBar.voiceRight <= mBar.vw && !mBar.overflow,
-    'mobile: play button and voice select share one compact sticky row',
+    'mobile: play button and voice picker share one compact sticky row',
     `${mBar.barHeight}px tall`,
   )
   await evaluate(`window.scrollTo({ top: 1500, behavior: 'instant' })`)
@@ -1597,6 +1615,21 @@ try {
   await shot('07b-doc-mobile-scrolled')
   await evaluate(`window.scrollTo({ top: 0, behavior: 'instant' })`)
   await sleep(300)
+
+  // mobile: the voice picker opens as a themed menu inside the viewport
+  await clickVisible('#voice-btn')
+  await sleep(300)
+  const mVoice = await evaluate(`(() => {
+    const menu = document.getElementById('voice-menu')
+    const m = menu.getBoundingClientRect()
+    return { open: menu.matches(':popover-open'), left: Math.round(m.left), top: Math.round(m.top), right: Math.round(m.right), bottom: Math.round(m.bottom), vw: document.documentElement.clientWidth, vh: window.innerHeight, options: menu.querySelectorAll('[role="option"]').length }
+  })()`)
+  console.log('  mobile voice menu:', JSON.stringify(mVoice))
+  ok(mVoice.open && mVoice.options === 10 && mVoice.left >= 0 && mVoice.top >= 0 && mVoice.right <= mVoice.vw && mVoice.bottom <= mVoice.vh, 'mobile: voice picker menu fits the screen', `${mVoice.left},${mVoice.top}–${mVoice.right},${mVoice.bottom} in ${mVoice.vw}×${mVoice.vh}`)
+  await shot('07c-voice-menu-mobile')
+  await pressKey('Escape', 27)
+  await sleep(200)
+  ok(!(await evaluate(`document.getElementById('voice-menu').matches(':popover-open')`)), 'mobile: Escape closes the voice menu')
 
   // mobile: vocabulary classification dialog fits as a bottom sheet
   ok(await waitFor(`!document.getElementById('classify-btn').disabled && !document.getElementById('classify-badge').hidden`, 15000), 'mobile: classify button enabled after translation')
