@@ -50,7 +50,7 @@ jobs:
           if [ ! -d ios ]; then npx cap add ios --packagemanager SPM; fi
           npx cap sync ios
 
-      - name: Prepare the iOS project (Info.plist: ATS + local network, AppIcon)
+      - name: Prepare the iOS project (Info.plist ATS + local network, AppIcon)
         working-directory: app
         run: node scripts/ios-prepare.mjs
 
