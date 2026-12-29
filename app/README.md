@@ -139,7 +139,7 @@ zip -qry shiye-unsigned.ipa Payload
 
 > Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
 
-CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出未签名 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。`ios-prepare.mjs` 调用的 `make-icons.mjs` 会按系统默认安装位置找 Chrome / Chromium（macOS `/Applications/Google Chrome.app`、Windows `Program Files`、Linux PATH），都没有时用环境变量 `CHROME` 指定。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。
+CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出未签名 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。`ios-prepare.mjs` 调用的 `make-icons.mjs` 会按系统默认安装位置找 Chrome / Chromium（macOS `/Applications/Google Chrome.app`、Windows `Program Files`、Linux PATH），都没有时用环境变量 `CHROME` 指定。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。2026-12-29 的 CI 构建（run 52448458570）已验证整条链路通过，工件 `shiye-unsigned-ipa` 约 54 MB。
 
 ## 已知限制
 

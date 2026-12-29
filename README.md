@@ -9,7 +9,7 @@
 | [`reader/`](reader/README.md) | 桌面版：Node 服务（`server.mjs`）+ 浏览器页面。输入链接 → 抓正文（webxtract）→ 逐行翻成英文（Ollama `maternion/hy-mt2:1.8b` 或任意 OpenAI 兼容接口）→ 边翻边显示 → 朗读 → 查词 / 生词本 / 例句 / 收藏 / 词根词缀分类。 |
 | [`app/`](app/README.md) | 手机 App（Capacitor 9）：Android / iOS。复用同一套页面，`/api/*` 由进程内 `local-api.js` 处理，数据存 SQLite；**分批懒翻译**（每次 10 行，滚到底部自动续翻，可停止并从断点继续）；Android 额外带 **NeuTTS Mini 1** 原生神经语音（`app/native/`，Amelia / Oscar / Wei / Mei / Hao 五个音色）。仅自用，不追求上架。 |
 | [`mesm-tts/`](mesm-tts/README-DEPLOY.md) | 本地 TTS 引擎与音色包（[mesmertech/mesm-tts](https://huggingface.co/mesmertech/mesm-tts) 的 `web/` 整包，约 71 MB，**不进仓库**，用 `node mesm-tts/fetch-web.mjs` 下载）。 |
-| `.github/workflows/` | `ios-ipa.yml`：在 macOS runner 上构建未签名 IPA（Artifact `shiye-unsigned-ipa`，自行用 Sideloadly / AltStore 重签）。 |
+| `.github/workflows/` | `ios-ipa.yml`：在 macOS runner（`macos-15-intel`）上下载 TTS 引擎、构建并产出未签名 IPA（Artifact `shiye-unsigned-ipa`，约 54 MB，自行用 Sideloadly / AltStore 重签）。 |
 
 ## 快速开始（桌面版）
 
