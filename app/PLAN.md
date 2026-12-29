@@ -124,7 +124,7 @@
 | M3 自动化测试 | `test-local-api.mjs`（Node，与桌面服务逐字段比对）、`test-browser.mjs`（headless Chrome 跑真实 bundle） | ✅ 95 / 59 通过 |
 | M4 Android 工程 + APK | `cap add android`、镜像、清单、`assembleDebug` | ✅ 完成（`app-debug.apk` 约 150 MB，含 NeuTTS；不含时为约 70 MB；图标为暖陶土渐变 + 白书页） |
 | M5 真机端到端 | 安装、`adb reverse`、抓取/翻译/查词/TTS/生词本/设置、SQLite 落库、截图 | ✅ Pixel 8（Android 14）真机通过（58 项，含 NeuTTS 原生合成）；模拟器同样通过 |
-| M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | ✅ CI run 52448458570 成功：`shiye-unsigned-ipa`（54.1 MB）；iOS 16/17 闪退修复后 run 52457919450（54.2 MB）；含 NeuTTS 的 run 52465727811（127.0 MB）与含 iOS 16.6 样式修复的 run 52471249813（127.4 MB，已下载并核对：`@rpath/NeuTTS.framework/NeuTTS`、arm64 dylib minos 16.0、ad-hoc 签名、`App.app/neutts/` 与 CodeResources 封存全部通过） |
+| M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | ✅ CI run 52448458570 成功：`shiye-unsigned-ipa`（54.1 MB）；iOS 16/17 闪退修复后 run 52457919450（54.2 MB）；含 NeuTTS 的 run 52465727811（127.0 MB）、含 iOS 16.6 样式修复的 run 52471249813（127.4 MB）与含顶栏安全区修复 + 抓取优化 + docsify 支持的 run 52498807178（23242d9，133,632,044 字节，`verify-ios-neutts.py` ALL PASS：`@rpath/NeuTTS.framework/NeuTTS`、arm64 dylib minos 16.0、ad-hoc 签名、`App.app/neutts/` 与 CodeResources 封存） |
 | M7 文档 | 本文件、`app/README.md`、`reader/README.md` 增补 App 章节 | ✅ 完成 |
 
 ## 6. 风险与对策
