@@ -128,6 +128,7 @@ cd ios/App
 xcodebuild -project App.xcodeproj -scheme App -configuration Release -sdk iphoneos \
   -destination 'generic/platform=iOS' -derivedDataPath build \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+codesign --force --sign - build/Build/Products/Release-iphoneos/App.app   # 临时签名（TrollStore 等可直接安装）
 mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/App.app Payload/
 zip -qry shiye-unsigned.ipa Payload
 ```
@@ -137,13 +138,15 @@ zip -qry shiye-unsigned.ipa Payload
 - `NSAppTransportSecurity` → `NSAllowsArbitraryLoads = true`：抓 HTTP 网页、连局域网 Ollama。
 - `NSLocalNetworkUsageDescription`：iOS 14+ 访问局域网设备时的授权提示（「用于连接同一 Wi‑Fi 下的 Ollama 翻译服务」）。
 
+**iOS 16 / 17 兼容**：Xcode 16（iOS 18 SDK）构建的 SwiftUI App 会硬链接 `SwiftUICore.framework`，而它只在 iOS 18+ 存在，所以在 iOS 16 / 17 上启动即闪退（dyld `Library not loaded: /System/Library/Frameworks/SwiftUICore.framework/SwiftUICore`，Apple 的已知 bug，见 ionic-team/capacitor#7667）。App target 的 `OTHER_LDFLAGS` 已加 `-weak_framework SwiftUICore`（`project.pbxproj` 里 Debug / Release 都有；`ios-prepare.mjs` 在工程重新生成时也会补上），旧系统上 dyld 改从 `SwiftUI.framework` 解析同名符号。另外打包前用 `codesign --force --sign -` 给 `.app` 与 `SQLCipher.framework` 做 ad-hoc 签名，让二进制带 `LC_CODE_SIGNATURE`，巨魔（TrollStore）安装后可直接运行。
+
 > Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
 
-CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出未签名 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。`ios-prepare.mjs` 调用的 `make-icons.mjs` 会按系统默认安装位置找 Chrome / Chromium（macOS `/Applications/Google Chrome.app`、Windows `Program Files`、Linux PATH），都没有时用环境变量 `CHROME` 指定。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。2026-12-29 的 CI 构建（run 52448458570）已验证整条链路通过，工件 `shiye-unsigned-ipa` 约 54 MB。
+CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出 ad-hoc 签名的 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。`ios-prepare.mjs` 调用的 `make-icons.mjs` 会按系统默认安装位置找 Chrome / Chromium（macOS `/Applications/Google Chrome.app`、Windows `Program Files`、Linux PATH），都没有时用环境变量 `CHROME` 指定。自用安装可用巨魔（TrollStore），或用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。2026-12-29 的 CI 构建已验证整条链路通过，工件 `shiye-unsigned-ipa` 约 54 MB。
 
 ## 已知限制
 
-- **iOS 未签名**：只能经重签工具安装；本机（Windows）无法编译，需 macOS 或 CI。
+- **iOS 仅 ad-hoc 签名**：没有开发者证书，不能直接装到未越狱且无巨魔的设备；巨魔（TrollStore，iOS 16+）可直接安装，其他设备用 Sideloadly / AltStore 重签。本机（Windows）无法编译，需 macOS 或 CI。
 - **`heart` 的 v2 模型未打包**（`v2f_lite` / `v2f` / `v2g`）：请求返回 400；可用音色是 `heart`（v3）和 9 个 Phonon 音色，界面里不出现不可用音色。
 - **NeuTTS**：仅 Android `arm64-v8a`；单次最多 30 秒（超长截断），没有语速参数（对 Neu 音色 `speed` 被忽略）；首次合成需把模型从 assets 复制到应用目录并加载（Pixel 8 约 0.7 s，之后同一进程内复用）。APK 因此增加约 80 MB。
 - **分类进度与主题不在 SQLite**：`app.js` 直接读写 `localStorage`，清除应用数据会丢；生词本、收藏、设置、阅读历史、译文缓存都在 SQLite，不受影响。
