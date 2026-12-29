@@ -50,7 +50,7 @@ npm run test:browser     # 70 项：headless Chrome 跑真实 dist/
 | `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 170 |
 | `npm --prefix app run test:api` | App 进程内本地 API（Node，含订阅与 docsify 目录） | 109 |
 | `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程（含订阅抽屉、目录抽屉） | 70 |
-| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 59 项） | 59 |
+| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、订阅、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 64 项；非 arm64 设备 61 项） | 64 |
 
 各套件会自己起所需端口（9460–9468 等，被占用时自动顺延）；设备测试会重启 App，测试期间不要操作手机。
 
