@@ -23,9 +23,10 @@ app/
 │  ├─ android-build.mjs  gradlew 封装（自动补 JAVA_HOME / ANDROID_HOME、加镜像 init 脚本）
 │  ├─ make-icons.mjs     用页面里的品牌图标（index.html 的 .brand-mark）生成 Android 启动图标 / iOS AppIcon
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
+├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android 原生语音，见 native/README.md）
 ├─ test-local-api.mjs    Node 测试：本地 API（95 项；桌面服务在线时逐字段比对）
 ├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（58 项）
-├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（54 项；开测前快照、结束后还原手机数据）
+├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（57 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
 └─ ios/                  cap add ios 生成的工程（Info.plist 与 AppIcon 已备好；SPM 链接需在 macOS 上 cap sync）
@@ -35,7 +36,7 @@ app/
 
 | 用途 | 需要 |
 |---|---|
-| 构建 / 测试 | Node 22+（实测 v24.22.2）、Chrome（headless 测试与图标脚本，可用 `CHROME` 环境变量指定） |
+| 构建 / 测试 | Node 24+（实测 v24.22.2；Capacitor CLI 9 要求 ≥ 24）、Chrome（headless 测试与图标脚本，可用 `CHROME` 环境变量指定） |
 | Android | JDK 21（`JAVA_HOME`；脚本会兜底 `C:\Program Files\Microsoft\jdk-21.0.9.10-hotspot`）、Android SDK `ANDROID_HOME`（platforms;android-37.0、build-tools;37.0.0） |
 | 翻译 / 例句 | 电脑上的 Ollama（`maternion/hy-mt2:1.8b`，可选 `qwen3.5:latest`），或任意 OpenAI 兼容接口 |
 | iOS | macOS + Xcode（或 GitHub Actions，见下） |
@@ -56,9 +57,13 @@ npm run apk          # build → cap sync android → gradlew assembleDebug
 # 等价于：node scripts/build.mjs && npx cap sync android && node scripts/android-build.mjs assembleDebug
 ```
 
-产物：`app/android/app/build/outputs/apk/debug/app-debug.apk`（调试签名，约 70 MB；副本在 `app/out/shiye-0.1.0-debug.apk`）。
+产物：`app/android/app/build/outputs/apk/debug/app-debug.apk`（调试签名，约 150 MB，其中 NeuTTS 模型与数据 89 MB；副本在 `app/out/shiye-0.1.0-debug.apk`）。
 
-装到手机：`adb install -r app/android/app/build/outputs/apk/debug/app-debug.apk`，或把 APK 传到手机直接点开安装（需允许「安装未知来源应用」）。包名 `com.shiye.reader`，应用名「拾页 Shiyé」，minSdk 26（Android 8+），支持 arm64-v8a / armeabi-v7a / x86 / x86_64。
+装到手机：`adb install -r app/android/app/build/outputs/apk/debug/app-debug.apk`，或把 APK 传到手机直接点开安装（需允许「安装未知来源应用」）。包名 `com.shiye.reader`，应用名「拾页 Shiyé」，minSdk 26（Android 8+），支持 arm64-v8a / armeabi-v7a / x86 / x86_64；NeuTTS 原生语音仅 `arm64-v8a`。
+
+### NeuTTS 原生语音（Android）
+
+Android 版另有 5 个神经语音音色（`neu-amelia`、`neu-oscar` 英文；`neu-wei`、`neu-mei`、`neu-hao` 中文），与原有 10 个音色并存，`heart` 仍是默认。`libneutts.so`、`libneuttsjni.so`、`neutts-data/` 与 2 个 GGUF 模型不进仓库，由 GitHub Actions 构建（`CT-mao/shiye-neutts-android`，NDK 29，遥测关闭），放置位置、隐私与限制见 [`native/README.md`](native/README.md)。没有这些文件时 App 照常构建与运行，只是列表里没有 Neu 音色（iOS 与桌面版没有）。
 
 ### 真机（USB）
 
@@ -78,11 +83,11 @@ adb reverse tcp:11434 tcp:11434               # 脚本也会自己再设一次
 npm run test:device                           # 可选：-- --serial=<设备序列号> --no-restart
 ```
 
-脚本（`test-device.mjs`）在电脑上起测试文章（9467，经 `adb reverse` 给手机；除短文章 `/` 外另有 17 行的 `/lazy` 与 `/stop` 两篇长文章），用 Chrome DevTools Protocol 驱动已安装的 App：启动与桥接、离线词典 / 词根、设置弹窗测试连接与保存、学习难度两个标签页（选「初中」保存、回显、重启后保留、切回「不限」）、原生网络栈抓取 + 翻译流、**分批懒翻译**（首批只翻 10 行并停在「继续翻译 · 剩 7 行」、滚到哨兵行后自动续翻直到 `17 行 · 翻译完成`、翻译途中停止后点哨兵行从断点继续）、阅读历史（品牌按钮打开、当前文章第一、点当前条目保持页面）、手机单行朗读栏（播放与音色同一行、滚动后仍约 55px）、单词卡（词典释义、例句、词根、头部 × 在正文滚动后位置不变、点空白关闭）、生词本、收藏、分类、TTS（heart 与 wren 各合成一段 WAV）、真实朗读（高亮、跳过未翻译的中文作者行、停止）、强制停止后重启验证 SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、控制台无错误。截图在 `out/device/`。多台设备时用 `--serial=` 或环境变量 `ANDROID_SERIAL` 指定；真机优先于模拟器。
+脚本（`test-device.mjs`）在电脑上起测试文章（9467，经 `adb reverse` 给手机；除短文章 `/` 外另有 17 行的 `/lazy` 与 `/stop` 两篇长文章），用 Chrome DevTools Protocol 驱动已安装的 App：启动与桥接、离线词典 / 词根、设置弹窗测试连接与保存、学习难度两个标签页（选「初中」保存、回显、重启后保留、切回「不限」）、原生网络栈抓取 + 翻译流、**分批懒翻译**（首批只翻 10 行并停在「继续翻译 · 剩 7 行」、滚到哨兵行后自动续翻直到 `17 行 · 翻译完成`、翻译途中停止后点哨兵行从断点继续）、阅读历史（品牌按钮打开、当前文章第一、点当前条目保持页面）、手机单行朗读栏（播放与音色同一行、滚动后仍约 55px）、单词卡（词典释义、例句、词根、头部 × 在正文滚动后位置不变、点空白关闭）、生词本、收藏、分类、TTS（heart 与 wren 各合成一段 WAV）、NeuTTS 原生合成（`neu-amelia` 英文、`neu-wei` 中文各合成一段 24 kHz WAV，并检查插件状态：5 个音色、遥测关闭）、真实朗读（高亮、跳过未翻译的中文作者行、停止）、强制停止后重启验证 SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、控制台无错误。截图在 `out/device/`。多台设备时用 `--serial=` 或环境变量 `ANDROID_SERIAL` 指定；真机优先于模拟器。
 
 脚本会先清空手机上的生词本与收藏来保证断言稳定，所以**开测前先快照**这些数据（生词本、收藏、学习难度、Ollama 地址、历史条数），结束时原样写回并删掉所有测试文章（`http://127.0.0.1:9467/…`）的历史记录；测试运行期间不要操作手机（按 HOME / 点屏幕会打断断言）。
 
-已验证：Pixel 8（Android 14，WebView 158）54 项全部通过；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测。
+已验证：Pixel 8（Android 14，WebView 158）57 项全部通过（含 NeuTTS：Amelia 首次加载 0.7 s + 合成 3.2 s 语音 0.26 s，Wei 合成 3.1 s 语音 0.31 s）；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测（模拟器没有 arm64 NeuTTS 库，NeuTTS 三项跳过，音色为 10 个）。
 
 ### 模拟器
 
@@ -134,12 +139,13 @@ zip -qry shiye-unsigned.ipa Payload
 
 > Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
 
-CI 方案：`.github/workflows/ios-ipa.yml`（`macos-latest`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时产未签名 IPA 工件 `shiye-unsigned-ipa`。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。
+CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出未签名 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。
 
 ## 已知限制
 
 - **iOS 未签名**：只能经重签工具安装；本机（Windows）无法编译，需 macOS 或 CI。
 - **`heart` 的 v2 模型未打包**（`v2f_lite` / `v2f` / `v2g`）：请求返回 400；可用音色是 `heart`（v3）和 9 个 Phonon 音色，界面里不出现不可用音色。
+- **NeuTTS**：仅 Android `arm64-v8a`；单次最多 30 秒（超长截断），没有语速参数（对 Neu 音色 `speed` 被忽略）；首次合成需把模型从 assets 复制到应用目录并加载（Pixel 8 约 0.7 s，之后同一进程内复用）。APK 因此增加约 80 MB。
 - **分类进度与主题不在 SQLite**：`app.js` 直接读写 `localStorage`，清除应用数据会丢；生词本、收藏、设置、阅读历史、译文缓存都在 SQLite，不受影响。
 - **阅读历史最多 100 条**：同一链接只留一条并移到最前；清空历史不会删译文缓存，反之亦然。
 - **SQLite 初始化失败会回退内存存储**（控制台 `[boot] SQLite 初始化失败`），界面照常但重启不保留数据。
@@ -148,4 +154,4 @@ CI 方案：`.github/workflows/ios-ipa.yml`（`macos-latest`，`xcodebuild … C
 
 ## 许可与署名
 
-打包内容与第三方许可见 `dist/NOTICE.txt`（构建时生成）与 `vendor/README.md`：离线词典 KyleBing/english-vocabulary（BSD-3-Clause）、cigen（MIT）、webxtract（MIT）、mesm-tts 引擎、phonemizer（Apache-2.0）/ eSpeak NG（GPL-3.0-or-later）、Capacitor 与 @capacitor-community/sqlite（MIT）。
+打包内容与第三方许可见 `dist/NOTICE.txt`（构建时生成）、`vendor/README.md` 与 `native/README.md`：离线词典 KyleBing/english-vocabulary（BSD-3-Clause）、cigen（MIT）、webxtract（MIT）、mesm-tts 引擎、phonemizer（Apache-2.0）/ eSpeak NG（GPL-3.0-or-later）、NeuTTS Mini 1（NeuTTS Open License 1.1，仅 Android；APK 内 `assets/neutts/` 附 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/`）、Capacitor 与 @capacitor-community/sqlite（MIT）。

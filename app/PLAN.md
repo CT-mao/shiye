@@ -104,12 +104,13 @@
 2. **OpenAI 兼容云端**：设置里选「OpenAI 兼容」，填 Base URL / API Key / 模型；Key 只存本机 SQLite，不回传界面。
 3. **手机本地模型（可选探索，不在首版）**：Android 上通过 Termux 跑 `llama.cpp` / Ollama 并把地址填成 `http://127.0.0.1:11434`；1.8B 模型在旗舰机上可跑但速度有限，iOS 受沙盒限制基本不可行。首版不做。
 
-**语音合成（完全离线）**：10 个音色。
+**语音合成（完全离线）**：桌面版、iOS 与 App 网页构建有 10 个音色；Android 真机另有 5 个 NeuTTS 原生音色（共 15 个，见下）。
 
 - `heart` → v3 引擎（paradee + PLX2 前端 + 三个 v3 模型），24 kHz WAV。
 - 其余 9 个（wren、everly、hadley、bryony、maeve、miles、trevor、edwin、hugh）→ pv 引擎 + 词典前端；词典未收录的词（多为人名）走 **离线 eSpeak**：把 jsDelivr 的 `phonemizer@1.2.1`（自包含 ESM，wasm 内联）vendor 到 `app/vendor/`，不联网。
 - 没有可朗读内容的行（例如未翻译的中文作者名）：返回 10 ms 静音，与桌面引擎一致，朗读会跳过该行继续，不会停在错误上。
 - **已知限制**：`heart` 的 v2 模型（`v2f_lite` / `v2f` / `v2g`）未打包，请求这些模型返回 400；界面音色列表只有 10 个可用音色，不受影响。
+- **NeuTTS Mini 1 原生语音（仅 Android `arm64-v8a`，2026-12-29 接入）**：`neuphonic/neutts` 的 C API 经 `app/native/neuttsjni.c` 包装成 JNI，Capacitor 插件 `NeuTts`（`prepare` / `synthesize` / `status` / `release`，单线程执行）返回 base64 PCM16 LE 24 kHz，`app/src/core/tts.js` 的 `synthesizeNeu()` 套上 WAV 头；音色 `neu-amelia`、`neu-oscar`（英文）、`neu-wei`、`neu-mei`、`neu-hao`（中文），`heart` 仍是默认。`libneutts.so`（10.4 MB）与 `libneuttsjni.so` 由私有仓库 `CT-mao/shiye-neutts-android` 的 GitHub Actions（NDK 29，`NEUTTS_TELEMETRY_DEFAULT=-1`，遥测关闭）构建；GGUF 模型（78.5 MB，q8_0）与 5 个 `.mtv` 音色随仓库；`neutts-data/`（14.4 MB）与许可文件随 Actions 产物放入 `assets/neutts/`；不打包 voice-encoder。首次合成把 `assets/neutts` 复制到 `filesDir/neutts`（89 MB，`.ready` 标记）并加载模型。Pixel 8 实测：Amelia 首次加载 717 ms、合成 3.16 s 语音 260 ms；Wei 合成 3.10 s 语音 314 ms。单次 ≤30 s（超长截断），无语速参数（`speed` 忽略）。APK 由约 67 MB 增至约 150 MB。详见 `app/native/README.md`。
 
 **离线词典 / 词根**：`dist/data/dict.json`（14,617 词 / 31,284 例句 / 37,162 短语）、`dist/data/roots_affixes.json`（375 个词素 / 666 个词索引）。首次启动一次性读入内存。
 
@@ -121,16 +122,16 @@
 | M1 共享改造 | 可配置 `ollamaUrl`；`DELETE /api/word`；设置弹窗新增 Ollama 地址 | ✅ 完成 |
 | M2 App 运行时 | `src/` 全套、esbuild 打包、TTS 离线化、`dist/` 构建 | ✅ 完成 |
 | M3 自动化测试 | `test-local-api.mjs`（Node，与桌面服务逐字段比对）、`test-browser.mjs`（headless Chrome 跑真实 bundle） | ✅ 95 / 58 通过 |
-| M4 Android 工程 + APK | `cap add android`、镜像、清单、`assembleDebug` | ✅ 完成（`app-debug.apk` 70 MB，图标为暖陶土渐变 + 白书页） |
-| M5 真机端到端 | 安装、`adb reverse`、抓取/翻译/查词/TTS/生词本/设置、SQLite 落库、截图 | ✅ Pixel 8（Android 14）真机通过；模拟器同样通过 |
-| M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | 🔄 工程、`Info.plist`、AppIcon 与工作流已就绪；首次构建待 macOS 或 CI |
+| M4 Android 工程 + APK | `cap add android`、镜像、清单、`assembleDebug` | ✅ 完成（`app-debug.apk` 约 150 MB，含 NeuTTS；不含时为约 70 MB；图标为暖陶土渐变 + 白书页） |
+| M5 真机端到端 | 安装、`adb reverse`、抓取/翻译/查词/TTS/生词本/设置、SQLite 落库、截图 | ✅ Pixel 8（Android 14）真机通过（57 项，含 NeuTTS 原生合成）；模拟器同样通过 |
+| M6 iOS 工程 + IPA | `cap add ios`、`Info.plist`、AppIcon、GitHub Actions 产未签名 IPA | 🔄 工程、`Info.plist`、AppIcon 与工作流已就绪；CI 已验证根依赖 + mesm-tts 下载（592 个文件 / 71.0 MB）；Node 24 修复后待重跑 |
 | M7 文档 | 本文件、`app/README.md`、`reader/README.md` 增补 App 章节 | ✅ 完成 |
 
 ## 6. 风险与对策
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
-| Windows 上无法构建 iOS | 没有本地 IPA | `.github/workflows/ios-ipa.yml`：`macos-latest` + `xcodebuild CODE_SIGNING_ALLOWED=NO` 产未签名 IPA 工件；自用可用 AltStore / Sideloadly / 企业证书重签 |
+| Windows 上无法构建 iOS | 没有本地 IPA | `.github/workflows/ios-ipa.yml`：`macos-15-intel`（`macos-latest` arm64 曾排队 15 分钟无 runner）+ Node 24 + `xcodebuild CODE_SIGNING_ALLOWED=NO` 产未签名 IPA 工件；自用可用 AltStore / Sideloadly / 企业证书重签 |
 | Gradle / Maven 依赖网络受限（`dl.google.com` 超时） | 构建失败 | `android/gradle/mirrors.init.gradle`（aliyun google + public 镜像，`android-build.mjs` 自动 `-I`）；Gradle 发行包预置到 wrapper 缓存（官方 sha256 校验） |
 | WebView 加载 72 MB 资源偏慢 | 首屏等待 | 词典/词根只在 `boot()` 读一次；实测模拟器冷启动耗时并记录在 README |
 | SQLite 插件初始化失败 | 数据不持久化 | `SqliteStorage.init()` 先用原生 `checkConnectionsConsistency` 判断连接是否仍在（WebView 重载 / 页面跳转后 JS 侧句柄已丢失），在则 `closeConnection` 后重连，数据照常落库；只有真正失败时才回退内存存储并打印错误 |
@@ -143,7 +144,7 @@
 
 1. `npm run ios:add` → `npx cap sync ios`（在 macOS 上执行；Windows 上也能生成 `ios/` 工程文件，只是不能编译）。
 2. `Info.plist`：`NSAppTransportSecurity` → `NSAllowsArbitraryLoads = true`（抓 HTTP 网页与局域网 Ollama）；`NSLocalNetworkUsageDescription`（iOS 14+ 访问局域网需授权提示）。
-3. 构建：CI（GitHub Actions `macos-latest`）或任意 Mac：
+3. 构建：CI（GitHub Actions `macos-15-intel`）或任意 Mac：
    ```
    npm ci && npm run build && npx cap sync ios
    xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
@@ -154,7 +155,9 @@
 
 ## 8. 当前进度（2026-12-29）
 
-- **自动化测试全绿**：`app/test-local-api.mjs` 95 · `app/test-browser.mjs` 58 · `app/test-device.mjs` 54（Pixel 8 / Android 14 / WebView 158）· `reader/test-server.mjs` 191 · `reader/tests/browser-test.mjs` 162。
+- **自动化测试全绿**：`app/test-local-api.mjs` 95 · `app/test-browser.mjs` 58 · `app/test-device.mjs` 57（Pixel 8 / Android 14 / WebView 158）· `reader/test-server.mjs` 191 · `reader/tests/browser-test.mjs` 162。
+- **NeuTTS Mini 1 接入 Android**（已完成）：`app/native/`（JNI + 说明）、`NeuTtsPlugin.java` / `NeuTtsNative.java`、`tts.js` 的 5 个 Neu 音色、`assets/neutts/` 资产与许可、`build.mjs` 的 NOTICE 段；Actions `CT-mao/shiye-neutts-android` run 52444003834 产出 `libneutts.so` / `libneuttsjni.so` / `neutts-data/`；APK 重新构建（约 150 MB）并安装到 Pixel 8，`test-device.mjs` 57 项全绿（见 §4）。
+- **仓库推送**（已完成）：`D:\html解析` 根初始化为 git 仓库，推送到 public 仓库 `CT-mao/shiye`（`app/`、`reader/`、`mesm-tts/` 脚本与 `web-files.json`、`.github/`、根 `README.md` / `package.json` / `.gitignore`）；`mesm-tts/web/` 约 71 MB 不进仓库，由 `mesm-tts/fetch-web.mjs` 下载（Hugging Face 优先，回退 `hf-mirror.com`，校验大小），iOS workflow 在构建前运行根 `npm ci` + 该脚本（CI 实测 592 个文件、71.0 MB 下载成功）。`reader/data/settings.example.json` 为不含 Key 的模板；个人数据、`cache/`（含 token）、构建产物、模型二进制与 `.so` 均在 `.gitignore` 中。
 - **分批懒翻译**（已完成）：`/api/read` 新增 `from`（起始行索引，默认 0 = 首次打开，翻标题并记阅读历史；`>0` 的续翻不重翻标题、不重复记历史）与 `count`（每次最多翻几行，默认 `BATCH_LINES = 10`，上限 50）；`done` 新增 `next`（第一个未翻行，`-1` = 全部完成）/ `translated` / `total` / `range:[start,to]`，`progress` 带 `range`，`meta.batch` 告知首批行数。首次请求只翻「标题 + 前 10 行」，读到已翻部分末尾时前端带 `from: next` 续翻下一批。每批结束（含停止 / 失败）都把已翻行写进缓存（未翻行为空串；一行都没翻出的请求不写缓存，`refresh` 失败不覆盖旧缓存）；部分缓存再打开只回放已翻行并告知 `next`，完整缓存 `from: 0` 一次性回放（`cached:true, next:-1`），`from` 越界为 no-op。前端：`#line-more` 哨兵行（`继续翻译 · 剩 N 行` / `重试翻译 · 剩 N 行` / `正在翻译第 a–b 行…`）始终插在第一个未翻行前，滚动 / 缩放时距视口 600px 内自动触发；停止翻译后保留骨架行与哨兵，点一下继续；「一键阅读」读到未翻行时由 `waitForLine()` 自动请求下一批并等待；无进展的批次不会自动循环（`stalled`）；新文章总是立即滚到顶部（从历史记录切换文章时不会因为停在文末而立刻连翻几批）。文案：`正在翻译第 11–20 行…`、`已翻译 10 / 49 行 · 下滑继续翻译`、`49 行 · 翻译完成`、`49 行 · 已缓存 · 0.1 s`、`已停止翻译 · 10 / 49 行`、`处理中断：…`。桌面 `reader/server.mjs` 与 App `app/src/core/read.js` 同步实现；`test-server.mjs`、`test-local-api.mjs`、桌面与 App 的 `test-browser.mjs`、`test-device.mjs` 均有断言。
 - **设置弹窗分「模型设置」「学习难度」两个标签页**（已完成）：学习难度 `off | junior | senior | cet4 | cet6 | kaoyan | toefl | sat`，词表取离线词典各词库的累计集合（1,985 → 14,617 词）；非「不限」时翻译提示词追加 `Use only vocabulary within the <EN level> level (...)`，每批译文再对超纲词做一次 best-effort 改写（失败保留原译）；缓存键追加 `|level:<lv>`，切换难度不会误用旧译文。`/api/config` 新增 `levels`（8 项），`/api/settings` 新增 `level`（未知取值 400）。桌面与 App（本地 API + 前端）同步实现，`test-local-api.mjs`、`test-browser.mjs`、`test-device.mjs` 各有断言（设置保存 / 回显 / 方向键切换 / 重启后保留）。
 - **阅读历史**（已完成）：桌面 `reader/lib/history.js` 存 `reader/data/history.json`，App `app/src/core/history.js` 走存储适配器（SQLite 表 `history`，`MemoryStorage` 内存实现）；`/api/read` 在发出 `meta` 之前记录（缓存命中与新鲜翻译都记，失败 / 中断不记），同一 URL 去重移到最前，上限 100 条，独立于译文缓存。路由：`GET /api/history` → `{items}`；`DELETE /api/history?url=…` 删一条（缺 `url` 400「缺少 url」）；`DELETE /api/history` 清空；其他方法 405。前端左上角品牌按钮改为 `<button class="brand" id="brand-btn">`，点击打开「阅读历史」弹窗（当前文章标「正在阅读」、条目删除、底部计数与两次点击确认的清空、空状态 / 加载中 / 失败文案），点条目即打开对应文章（当前这篇只关闭弹窗）。
@@ -163,7 +166,7 @@
 - **启动图标**（已完成）：底色从深砖红改到高亮橙渐变都试过，最终取两者之间的暖陶土渐变 `#e07a3a → #d66534 → #c44e2f` + 白书页——够鲜明，又不和纸感明暗主题打架。页面 `.brand-mark`、`favicon.svg`、Android 启动图标（含 `<monochrome>` 层）与 iOS `AppIcon-1024.png` 全部出自 `app/scripts/make-icons.mjs` 的同一渐变；脚本会先校验 `index.html` 的渐变色与 `STOPS` 一致，不一致直接报错，`test-server.mjs` 另有「favicon 与页面品牌图标同渐变」断言。
 - **触控反馈**（已完成）：`style.css` 全局 `-webkit-tap-highlight-color: transparent`，去掉 Android WebView 点按控件时的默认蓝灰色矩形；按钮自身的 `:active` 位移 / 缩放保留，键盘 `:focus-visible` 轮廓不变。
 - **WebView 重载后的 SQLite 连接**（已完成，真机发现并修复）：页面跳转或重载后原生插件的连接仍在，而 JS 侧的句柄随旧上下文丢失，`createConnection` 报 `Connection shiye already exists`，`boot()` 回退内存存储，本次会话的写入不会落库。`SqliteStorage.init()` 现在先用原生 `checkConnectionsConsistency` 询问连接是否仍在，在则先 `closeConnection` 再重连（不再让 `createConnection` 失败——桥接会把失败调用打成 `console.error`）；真机验证：重载后控制台零错误，重载前后写入的数据都在 SQLite 里。
-- **APK**：已按上述前端改动重新构建并安装到 Pixel 8（`app/out/shiye-0.1.0-debug.apk`，70 MB）；桌面 8081 服务已重启加载新代码。
+- **APK**：已按上述前端改动重新构建并安装到 Pixel 8（`app/out/shiye-0.1.0-debug.apk`，含 NeuTTS 后约 150 MB；不含 NeuTTS 资产时为 67 MB）；桌面 8081 服务已重启加载新代码。
 - **桌面版回归修复**（早前）：`reader/tests/browser-test.mjs` 有 6 项写死了某次模型译文里的词与统计（模型每次输出不同），已改为从当前译文与 API 结果推导断言；设置里 Ollama 地址输入框由 `type=url` 改为 `type=text`（服务端归一化），输入 `192.168.1.10:11434` 不再被浏览器表单校验拦下。
 - **真机发现并修复的问题**（早前）：未翻译成英文的行（如中文作者名「拾页」）在 App 里合成失败（502「没有可朗读的内容」），朗读会中断。改为返回 10 ms 静音（与桌面引擎一致），朗读跳过该行继续；`test-browser.mjs` 与 `test-device.mjs` 各加一条回归断言。
 - **Android**：`cap add android` → 镜像 init 脚本、wrapper `-bin` + 60 s 超时、`gradle.properties` 路径检查放行、清单 `usesCleartextTraffic`、图标（`make-icons.mjs`）→ `assembleDebug` 成功。Gradle 9.8.2 发行包已下载并通过官方 sha256 校验（`services.gradle.org` 对 Java 下载器超时，用 curl 从腾讯镜像取同校验文件）。
@@ -178,7 +181,7 @@
 | `reader/tests/browser-test.mjs` | 桌面版界面端到端（需 8081 服务 + Ollama） | `node reader/tests/browser-test.mjs` |
 | `app/test-local-api.mjs` | App 本地 API；桌面服务在线时逐字段比对响应 | `cd app && npm run test:api` |
 | `app/test-browser.mjs` | 真实 `dist/` 在 headless Chrome 里的全流程（桥接、词典、设置含学习难度、抓取 + 分批懒翻译与滚动续翻、阅读历史、词卡固定头部与点空白关闭、生词本、收藏、分类、TTS、朗读） | `cd app && npm run build && npm run test:browser` |
-| `app/test-device.mjs` | 真机 / 模拟器上的已安装 App：原生网络栈、分批懒翻译（首批 10 行、滚动续翻、停止后点哨兵继续）、SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、WebView 内的 TTS worker、朗读、单行朗读栏、阅读历史弹窗、无控制台错误 | `cd app && npm run test:device` |
+| `app/test-device.mjs` | 真机 / 模拟器上的已安装 App：原生网络栈、分批懒翻译（首批 10 行、滚动续翻、停止后点哨兵继续）、SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、WebView 内的 TTS worker、NeuTTS 原生合成（`arm64-v8a` 设备：插件状态 + Amelia / Wei 各一段 WAV；其他 ABI 跳过）、朗读、单行朗读栏、阅读历史弹窗、无控制台错误 | `cd app && npm run test:device` |
 
 保留端口：桌面服务端测试 9460（主）/ 9461–9464（子进程）、桌面浏览器 9444/9455/9456/9445、App 浏览器 9465/9466/9446、设备测试 9467/9222。Ollama 未运行时，`test-local-api.mjs` 会跳过 4 项依赖模型的用例。
 

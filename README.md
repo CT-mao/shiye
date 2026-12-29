@@ -13,7 +13,7 @@
 
 ## 快速开始（桌面版）
 
-需要 Node 22+、本机 [Ollama](https://ollama.com/)（或任意 OpenAI 兼容接口）。
+需要 Node 22+（构建手机 App 需 24+，Capacitor CLI 9 的要求）、本机 [Ollama](https://ollama.com/)（或任意 OpenAI 兼容接口）。
 
 ```bash
 npm ci                                  # 安装根依赖（webxtract）
@@ -36,7 +36,7 @@ npm run test:api         # 95 项：进程内本地 API
 npm run test:browser     # 58 项：headless Chrome 跑真实 dist/
 ```
 
-- **Android**（Windows / macOS / Linux，需要 JDK 21 + Android SDK 37）：`npm run apk` → `app/out/shiye-0.1.0-debug.apk`；真机自动化冒烟 `npm run test:device`（需 `adb` 与一台连接线、已安装 App 的 Android 手机，测试前快照并还原手机数据）。
+- **Android**（Windows / macOS / Linux，需要 JDK 21 + Android SDK 37）：`npm run apk` → `app/android/app/build/outputs/apk/debug/app-debug.apk`（约 150 MB）；真机自动化冒烟 `npm run test:device`（需 `adb` 与一台连接线、已安装 App 的 Android 手机，测试前快照并还原手机数据）。
 - **iOS**：不能在 Windows 上编译。推送或手动触发 Actions 的 **iOS unsigned IPA**，下载 Artifact 后自行签名安装；或在 macOS 上 `npm run ios:sync && npm run ios:prepare` 后用 Xcode 构建。
 - **NeuTTS 原生语音（Android）**：`libneutts.so` / `libneuttsjni.so` 与 75 MB 的 GGUF 模型不进仓库，由 [CT-mao/shiye-neutts-android](https://github.com/CT-mao/shiye-neutts-android) 的 Actions 构建（NDK 29，遥测关闭）；放置位置与构建说明见 [`app/native/README.md`](app/native/README.md)。iOS 与桌面版不需要它们。
 - 手机翻译走电脑上的 Ollama（USB：`adb reverse tcp:11434 tcp:11434`）或 OpenAI 兼容接口；App 内不含翻译模型。
@@ -49,7 +49,7 @@ npm run test:browser     # 58 项：headless Chrome 跑真实 dist/
 | `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 162 |
 | `npm --prefix app run test:api` | App 进程内本地 API（Node） | 95 |
 | `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程 | 58 |
-| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成 | 58 |
+| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 57 项） | 57 |
 
 各套件会自己起所需端口（9460–9467 等）；设备测试会重启 App，测试期间不要操作手机。
 

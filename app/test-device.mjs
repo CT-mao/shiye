@@ -89,6 +89,8 @@ if (!SERIAL) {
   process.exit(1)
 }
 const adb = (...args) => adbRaw('-s', SERIAL, ...args)
+// NeuTTS native libraries ship for arm64-v8a only; an x86_64 emulator has none, so those checks are skipped there.
+const ARM64 = adb('shell', 'getprop', 'ro.product.cpu.abilist').split(',').includes('arm64-v8a')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 // The WebView's DevTools socket is named after the app's pid, so the forward has to be renewed after a restart.
 const forwardDevtools = () => {
@@ -212,7 +214,7 @@ console.log('  engine:', booted)
 ok(!!booted && /就绪/.test(booted), 'app boots on the device: engine pill filled (Ollama reachable via adb reverse)', booted || '')
 ok(await evaluate(`String(window.fetch.name) === 'patchedFetch'`), 'fetch is bridged to the in-app local API')
 const voiceIds = await evaluate(`[...document.querySelectorAll('#voice option')].map((o) => o.value)`)
-ok(voiceIds.length === 15 && ['neu-amelia', 'neu-oscar', 'neu-wei', 'neu-mei', 'neu-hao'].every((id) => voiceIds.includes(id)), 'voice picker lists 15 voices (10 built-in + 5 NeuTTS)', voiceIds.slice(10).join(', '))
+ok(ARM64 ? voiceIds.length === 15 && ['neu-amelia', 'neu-oscar', 'neu-wei', 'neu-mei', 'neu-hao'].every((id) => voiceIds.includes(id)) : voiceIds.length === 10, ARM64 ? 'voice picker lists 15 voices (10 built-in + 5 NeuTTS)' : 'voice picker lists the 10 built-in voices (no arm64-v8a here, NeuTTS skipped)', voiceIds.slice(10).join(', '))
 // start from an empty vocabulary book and no favourite examples (data left by an earlier run would flip the
 // "add to vocabulary book" button into its "移出" state) so the assertions below are deterministic.
 // What was on the phone is snapshotted first and put back at the end of the test, so running it on a phone
@@ -651,17 +653,21 @@ for (const voice of ['heart', 'wren']) {
 
 // NeuTTS Mini 1: native plugin (libneutts.so through JNI). The first call copies assets/neutts to filesDir once and
 // loads the model; English (Amelia) and Mandarin (Wei) are checked here.
-const neuStatus = await evaluate(`window.Capacitor.Plugins.NeuTts.status()`)
-console.log('  neutts status:', JSON.stringify(neuStatus))
-ok(neuStatus.telemetry === false && neuStatus.voices.length === 5 && neuStatus.sampleRate === 24000, 'NeuTts plugin registered: 5 voices, 24 kHz, telemetry off', `${neuStatus.version || ''} · telemetry=${neuStatus.telemetry}`)
-for (const [voice, text] of [['neu-amelia', 'Hello there. This is the app reading English aloud.'], ['neu-wei', '你好，这是一段在手机上合成的中文测试。']]) {
-  const t = await evaluate(`(async () => {
-    const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ${JSON.stringify(text)}, voice: ${JSON.stringify(voice)} }) })
-    const b = await r.arrayBuffer()
-    return { status: r.status, type: r.headers.get('content-type'), hdr: r.headers.get('x-voice'), seconds: Number(r.headers.get('x-audio-seconds')), ms: Number(r.headers.get('x-synth-ms')), loadMs: Number(r.headers.get('x-load-ms')), bytes: b.byteLength, err: r.status === 200 ? '' : new TextDecoder().decode(b).slice(0, 300) }
-  })()`)
-  console.log(`  tts ${voice}:`, JSON.stringify(t))
-  ok(t.status === 200 && t.type === 'audio/wav' && t.bytes > 44 + 12000 && t.seconds > 0.5, `NeuTTS ${voice} renders WAV natively on the phone`, `${t.bytes} bytes · ${t.seconds}s · synth ${t.ms} ms · load ${t.loadMs} ms${t.err ? ' · ' + t.err : ''}`)
+if (ARM64) {
+  const neuStatus = await evaluate(`window.Capacitor.Plugins.NeuTts.status()`)
+  console.log('  neutts status:', JSON.stringify(neuStatus))
+  ok(neuStatus.telemetry === false && neuStatus.voices.length === 5 && neuStatus.sampleRate === 24000, 'NeuTts plugin registered: 5 voices, 24 kHz, telemetry off', `${neuStatus.version || ''} · telemetry=${neuStatus.telemetry}`)
+  for (const [voice, text] of [['neu-amelia', 'Hello there. This is the app reading English aloud.'], ['neu-wei', '你好，这是一段在手机上合成的中文测试。']]) {
+    const t = await evaluate(`(async () => {
+      const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ${JSON.stringify(text)}, voice: ${JSON.stringify(voice)} }) })
+      const b = await r.arrayBuffer()
+      return { status: r.status, type: r.headers.get('content-type'), hdr: r.headers.get('x-voice'), seconds: Number(r.headers.get('x-audio-seconds')), ms: Number(r.headers.get('x-synth-ms')), loadMs: Number(r.headers.get('x-load-ms')), bytes: b.byteLength, err: r.status === 200 ? '' : new TextDecoder().decode(b).slice(0, 300) }
+    })()`)
+    console.log(`  tts ${voice}:`, JSON.stringify(t))
+    ok(t.status === 200 && t.type === 'audio/wav' && t.bytes > 44 + 12000 && t.seconds > 0.5, `NeuTTS ${voice} renders WAV natively on the phone`, `${t.bytes} bytes · ${t.seconds}s · synth ${t.ms} ms · load ${t.loadMs} ms${t.err ? ' · ' + t.err : ''}`)
+  }
+} else {
+  console.log('  SKIP  NeuTTS: this device has no arm64-v8a (the native library is arm64-only)')
 }
 
 // real playback from the first line (user gesture), highlight, stop

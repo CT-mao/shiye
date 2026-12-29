@@ -30,7 +30,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Capacitor CLI 9 requires Node >= 24
+          node-version: 24
 
       - name: Install root dependencies (webxtract, used by reader/ and by the app bundle)
         run: npm ci
