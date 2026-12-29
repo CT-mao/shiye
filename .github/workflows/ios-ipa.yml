@@ -21,7 +21,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-latest
+    # macos-latest is an arm64 runner and was cancelled after 15 min without a runner ("capacity constraints");
+    # the Intel image has runners more often, and xcodebuild builds the same arm64 IPA.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
