@@ -38,6 +38,22 @@ if (!/<\/dict>\s*<\/plist>\s*$/.test(xml)) {
 writeFileSync(PLIST, xml)
 console.log(changes.length ? `Info.plist: added ${changes.join(', ')}` : 'Info.plist: already prepared')
 
+// The app's index.html (synced from dist/): viewport-fit=cover so the page can extend under the status bar and home
+// indicator and env(safe-area-inset-*) has real values. style.css applies them only on iOS (.plt-ios, set by src/main.js);
+// the shared reader/public/index.html stays as is, so Android (inset natively by Capacitor) is unchanged.
+const PUB = join(APP, 'ios', 'App', 'App', 'public', 'index.html')
+if (existsSync(PUB)) {
+  const html = readFileSync(PUB, 'utf8')
+  if (html.includes('viewport-fit=cover')) {
+    console.log('public/index.html: viewport-fit=cover already set')
+  } else if (html.includes('name="viewport" content="width=device-width, initial-scale=1"')) {
+    writeFileSync(PUB, html.replace('content="width=device-width, initial-scale=1"', 'content="width=device-width, initial-scale=1, viewport-fit=cover"'))
+    console.log('public/index.html: viewport-fit=cover added')
+  } else {
+    console.log('public/index.html: viewport meta not found — viewport-fit=cover not added (iOS would have no safe-area insets)')
+  }
+}
+
 // Xcode 16 (iOS 18 SDK) hard-links SwiftUICore into SwiftUI apps. SwiftUICore only exists on iOS 18+, so the app
 // dies in dyld at launch on iOS 16 / 17 ("Library not loaded: /System/Library/Frameworks/SwiftUICore.framework/
 // SwiftUICore"; known Apple bug, ionic-team/capacitor#7667). Weak-linking it lets dyld fall back to SwiftUI.framework,

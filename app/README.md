@@ -154,7 +154,7 @@ zip -qry shiye-unsigned.ipa Payload
 
 - **颜色**：主题用 `light-dark()` 取色（Safari 17.5+ 才有），iOS 16 上这些变量全部无效，页面看起来像没有任何样式。`style.css` 现在先给纯色回退值，再在 `@supports (color: light-dark(#000, #fff))` 里用 `light-dark()`；没有 `light-dark()` 的浏览器由 `@supports not` + `prefers-color-scheme: dark` 与 `[data-theme="dark"]` 切到暗色。
 - **Popover API**（iOS 17+）：音色菜单 `#voice-menu` 在没有它的浏览器里只是一个普通 `div`，之前会一直显示在页面上。现在 `@supports not selector(:popover-open)` 下默认 `display: none`，由 `app.js` 已有的 `.is-open` 回退打开；`app.js` 里 `matches(':popover-open')` 都有 `try/catch`。
-- **安全区**：iOS App 的 WKWebView 是全屏的（内容顶到状态栏下面），之前顶栏的「设置」按钮与状态栏重叠、点不到。`index.html` 的 viewport 加 `viewport-fit=cover`，`style.css` 用 `env(safe-area-inset-*)` 给顶栏、吸顶阅读栏、底部弹层（设置 / 生词本等）、页脚与 toast 留出状态栏 / 刘海 / Home 指示条的位置。桌面与 Android 上 `env()` 为 0（Android 由 Capacitor 原生处理 insets），布局不变。
+- **安全区**：iOS App 的 WKWebView 是全屏的（内容顶到状态栏下面），之前顶栏的「设置」按钮与状态栏重叠、点不到。`ios-prepare.mjs` 给 App 的 `public/index.html` 的 viewport 加 `viewport-fit=cover`（`reader/public/index.html` 不动），`app/src/main.js` 在 `<html>` 上加 `plt-ios`，`style.css` 只在 `.plt-ios` 下用 `env(safe-area-inset-*)` 给顶栏、吸顶阅读栏、底部弹层（设置 / 生词本等）、页脚与 toast 留出状态栏 / 刘海 / Home 指示条的位置。Android 由 Capacitor 原生处理 insets，`env()` 在那边会重复计算（实测状态栏 51 px），所以桌面与 Android 的 `--safe-*` 保持 0，布局不变。
 
 > Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
 
