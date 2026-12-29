@@ -1,6 +1,6 @@
 // Generate the launcher icons from the brand mark used in the page itself (the .brand-mark <svg> in
 // reader/public/index.html): a warm terracotta tile with the open book and its four text lines.
-//   node scripts/make-icons.mjs            (needs Chrome / Chromium; set CHROME if it is not in the default place)
+//   node scripts/make-icons.mjs            (needs Chrome / Chromium: CHROME, or the default place for this OS, or PATH)
 // Writes Android mipmaps (legacy, round, adaptive foreground), the adaptive icon XML (background gradient drawable +
 // monochrome layer) and, when app/ios exists, the iOS AppIcon set.
 // reader/public/favicon.svg carries the same mark (same gradient, white strokes).
@@ -12,7 +12,32 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const APP = join(dirname(fileURLToPath(import.meta.url)), '..')
 const RES = join(APP, 'android', 'app', 'src', 'main', 'res')
-const CHROME = process.env.CHROME || 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
+// Chrome / Chromium: CHROME overrides; otherwise the usual install locations for this OS, then PATH.
+function findChrome() {
+  const candidates = process.env.CHROME ? [process.env.CHROME] : []
+  if (process.platform === 'win32') {
+    candidates.push('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe')
+  } else if (process.platform === 'darwin') {
+    candidates.push('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge')
+  } else {
+    candidates.push('/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser')
+  }
+  candidates.push('google-chrome', 'chromium', 'chromium-browser', 'chrome') // looked up on PATH
+  for (const c of candidates) {
+    if (c.includes('/') || c.includes('\\')) {
+      if (existsSync(c)) return c
+    } else if (spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0) {
+      return c
+    }
+  }
+  return null
+}
+const CHROME = findChrome()
+if (!CHROME) {
+  console.error('Chrome / Chromium not found — set CHROME to the browser executable')
+  process.exit(1)
+}
+console.log('browser:', CHROME)
 // Warm terracotta gradient that sits between the old dark brick (#b4482c) and the earlier neon orange (#ff7a2f):
 // amber-orange → orange → deep coral. Saturated enough to stay "鲜明" on the home screen, soft enough not to clash
 // with the paper theme in light or dark mode. Keep in sync with the .brand-mark gradient in index.html and favicon.svg.

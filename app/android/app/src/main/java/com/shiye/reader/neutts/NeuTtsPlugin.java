@@ -246,10 +246,19 @@ public class NeuTtsPlugin extends Plugin {
     public void status(PluginCall call) {
         JSObject ret = new JSObject();
         ret.put("loaded", model != 0);
-        ret.put("telemetry", NeuTtsNative.nativeTelemetryEnabled() != 0);
-        ret.put("version", version.isEmpty() ? NeuTtsNative.nativeVersion() : version);
         ret.put("voices", new JSArray(VOICES.keySet()));
         ret.put("sampleRate", SAMPLE_RATE);
+        try {
+            ret.put("telemetry", NeuTtsNative.nativeTelemetryEnabled() != 0);
+            ret.put("version", version.isEmpty() ? NeuTtsNative.nativeVersion() : version);
+            ret.put("supported", true);
+        } catch (Throwable t) {
+            // Native libraries missing (a build without jniLibs/arm64-v8a): the voices are not offered.
+            ret.put("telemetry", false);
+            ret.put("version", "");
+            ret.put("supported", false);
+            ret.put("error", String.valueOf(t.getMessage() != null ? t.getMessage() : t));
+        }
         call.resolve(ret);
     }
 

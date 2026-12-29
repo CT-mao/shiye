@@ -23,6 +23,8 @@ export const NEU_VOICES = [
 
 let neuPlugin = null
 let neuChecked = false
+// null until the plugin has been asked; false when its native libraries are missing (a build without jniLibs/arm64-v8a)
+let neuSupported = null
 
 export function neuAvailable() {
   if (!neuChecked) {
@@ -46,6 +48,17 @@ export function initTts() {
         voices = j.voices || {}
       })
       .catch((e) => console.warn('[tts] voices.json not loaded:', e?.message || e))
+      // Ask the native plugin whether its libraries are there: a build without jniLibs/arm64-v8a offers no Neu voices.
+      .then(async () => {
+        if (!neuAvailable()) return
+        try {
+          const st = await neuPlugin.status()
+          neuSupported = !!st && st.supported !== false
+        } catch (e) {
+          neuSupported = false
+          console.warn('[tts] NeuTTS unavailable:', e?.message || e)
+        }
+      })
   }
   return initPromise
 }
@@ -61,7 +74,7 @@ export function voiceList() {
     engine: v.engine === 'paradee' ? 'heart (paradee v3)' : 'phonon (pv)',
     defaultModel: v.engine === 'paradee' ? v.v3_default_model || v.default_model : undefined,
   }))
-  if (neuAvailable()) {
+  if (neuAvailable() && neuSupported !== false) {
     for (const v of NEU_VOICES) {
       list.push({ id: v.id, name: v.name, gender: v.gender, accent: v.accent, tag: v.tag, about: v.about, engine: 'neutts-mini-1' })
     }
@@ -166,6 +179,7 @@ function b64ToBytes(b64) {
 
 async function synthesizeNeu(v, text, speed) {
   if (!neuAvailable()) throw httpError(400, `音色 ${v.id} 仅在 Android 版可用`)
+  if (neuSupported === false) throw httpError(400, `音色 ${v.id} 在此设备上不可用（缺少 NeuTTS 原生库）`)
   const t0 = performance.now()
   let res
   try {
@@ -200,10 +214,10 @@ export async function synthesize({ text, voice = 'heart', model, speed = 1 } = {
   const sp = Number(speed)
   if (!(sp >= 0.5 && sp <= 2)) throw httpError(400, 'speed 需在 0.5–2 之间')
 
+  await initTts()
   const neu = NEU_VOICES.find((v) => v.id === voice)
   if (neu) return synthesizeNeu(neu, text.trim(), sp)
 
-  await initTts()
   const v = voices[voice]
   if (!v) throw httpError(400, `未知音色 "${voice}"，可选：${Object.keys(voices).join(', ')}`)
 

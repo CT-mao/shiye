@@ -63,7 +63,7 @@ npm run apk          # build → cap sync android → gradlew assembleDebug
 
 ### NeuTTS 原生语音（Android）
 
-Android 版另有 5 个神经语音音色（`neu-amelia`、`neu-oscar` 英文；`neu-wei`、`neu-mei`、`neu-hao` 中文），与原有 10 个音色并存，`heart` 仍是默认。`libneutts.so`、`libneuttsjni.so`、`neutts-data/` 与 2 个 GGUF 模型不进仓库，由 GitHub Actions 构建（`CT-mao/shiye-neutts-android`，NDK 29，遥测关闭），放置位置、隐私与限制见 [`native/README.md`](native/README.md)。没有这些文件时 App 照常构建与运行，只是列表里没有 Neu 音色（iOS 与桌面版没有）。
+Android 版另有 5 个神经语音音色（`neu-amelia`、`neu-oscar` 英文；`neu-wei`、`neu-mei`、`neu-hao` 中文），与原有 10 个音色并存，`heart` 仍是默认。`libneutts.so`、`libneuttsjni.so`、`neutts-data/` 与 2 个 GGUF 模型不进仓库，由 GitHub Actions 构建（`CT-mao/shiye-neutts-android`，NDK 29，遥测关闭），放置位置、隐私与限制见 [`native/README.md`](native/README.md)。没有这些文件时 App 照常构建与运行：启动时向插件查询 `status()`，`supported: false` 时列表里就不出现 Neu 音色（iOS 与桌面版没有）。
 
 ### 真机（USB）
 
@@ -139,7 +139,7 @@ zip -qry shiye-unsigned.ipa Payload
 
 > Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
 
-CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出未签名 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。
+CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出未签名 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。`ios-prepare.mjs` 调用的 `make-icons.mjs` 会按系统默认安装位置找 Chrome / Chromium（macOS `/Applications/Google Chrome.app`、Windows `Program Files`、Linux PATH），都没有时用环境变量 `CHROME` 指定。自用安装用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。
 
 ## 已知限制
 

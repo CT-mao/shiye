@@ -656,7 +656,7 @@ for (const voice of ['heart', 'wren']) {
 if (ARM64) {
   const neuStatus = await evaluate(`window.Capacitor.Plugins.NeuTts.status()`)
   console.log('  neutts status:', JSON.stringify(neuStatus))
-  ok(neuStatus.telemetry === false && neuStatus.voices.length === 5 && neuStatus.sampleRate === 24000, 'NeuTts plugin registered: 5 voices, 24 kHz, telemetry off', `${neuStatus.version || ''} · telemetry=${neuStatus.telemetry}`)
+  ok(neuStatus.supported === true && neuStatus.telemetry === false && neuStatus.voices.length === 5 && neuStatus.sampleRate === 24000, 'NeuTts plugin registered: 5 voices, 24 kHz, telemetry off', `${neuStatus.version || ''} · telemetry=${neuStatus.telemetry}`)
   for (const [voice, text] of [['neu-amelia', 'Hello there. This is the app reading English aloud.'], ['neu-wei', '你好，这是一段在手机上合成的中文测试。']]) {
     const t = await evaluate(`(async () => {
       const r = await fetch('/api/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: ${JSON.stringify(text)}, voice: ${JSON.stringify(voice)} }) })

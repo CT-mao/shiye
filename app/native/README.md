@@ -20,11 +20,14 @@ The voice encoder (`neutts-voice-encoder-q8_0.gguf`) is not shipped: only voice 
 - `NeuTtsPlugin.java` – Capacitor plugin `NeuTts`:
   - `prepare()` copies `assets/neutts` to `filesDir/neutts` once (marker `.ready`) and loads the model.
   - `synthesize({ text, voice, language?, seed? })` returns `{ pcm (base64 16-bit LE mono 24 kHz), sampleRate, seconds, ms, loadMs, cutShort }`.
-  - `status()` / `release()`.
+  - `status()` / `release()`. `status()` also returns `supported`: `false` (with `error`) when the native libraries are
+    not packaged (a build without `jniLibs/arm64-v8a`); `initTts()` in `tts.js` probes it once and then does not offer
+    the Neu voices at all.
   - Registered in `MainActivity.onCreate` before `super.onCreate`.
   - One background thread runs every native call (calls on one model must not overlap).
-- `app/src/core/tts.js` adds five voices when the platform is native Android: `neu-amelia`, `neu-oscar` (English),
-  `neu-wei`, `neu-mei`, `neu-hao` (Mandarin). `synthesize()` routes them to the plugin and wraps the PCM in a WAV header.
+- `app/src/core/tts.js` adds five voices when the platform is native Android and the plugin reports `supported`:
+  `neu-amelia`, `neu-oscar` (English), `neu-wei`, `neu-mei`, `neu-hao` (Mandarin). `synthesize()` routes them to the
+  plugin and wraps the PCM in a WAV header.
   The ten bundled mesm-tts voices stay available and unchanged (`heart` remains the default).
 - Privacy: telemetry is off in the build (`NEUTTS_TELEMETRY_DEFAULT=-1`), the wrapper passes `telemetry = 0`, and no
   Hugging Face token is involved at runtime (models are bundled assets).
@@ -35,7 +38,7 @@ The voice encoder (`neutts-voice-encoder-q8_0.gguf`) is not shipped: only voice 
 
 | Call | Text | Audio | First call | Later calls |
 | --- | --- | --- | --- | --- |
-| `neu-amelia` (English) | "Hello there. This is the app reading English aloud." | 3.16 s | load 717 ms, synth 260 ms | synth only |
+| `neu-amelia` (English) | "Hello there. This is the app reading English aloud." | 3.16 s | load 717 ms (first run after install; 256 ms once the files are on disk), synth 260 ms | synth only |
 | `neu-wei` (Mandarin) | "你好，这是一段在手机上合成的中文测试。" | 3.10 s | — | synth 314 ms, model already loaded |
 
 On the first call the plugin also copies `assets/neutts` (89 MB) to `filesDir/neutts` once (marker `.ready` = `v1`),
