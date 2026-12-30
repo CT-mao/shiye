@@ -72,7 +72,7 @@ npm run test:device    # 可选：-- --serial=<序列号> --no-restart
 - iOS 只有 ad-hoc 签名，非巨魔设备需自行重签；本机无法编译。
 - NeuTTS 仅 Android `arm64-v8a`，单次最多 30 秒，无语速参数。
 - 生词本、收藏、设置、历史、订阅、译文缓存存 SQLite；分类进度、主题存 `localStorage`；电子书库存 IndexedDB `shiye-books`——清除应用数据都会丢。
-- 订阅不会后台定时刷新；电子书不支持 PDF / DRM / 批注，书页内暂无逐行中英对照与朗读；iOS 16.6 书页查词不高亮单词。
+- 订阅不会后台定时刷新；电子书不支持 PDF / DRM / 批注，书页内暂无逐行中英对照；iOS 16.6 书页查词不高亮单词。
 - 真机连 Ollama 需手动填地址；译文缓存不设上限。
 
 ## 许可与署名

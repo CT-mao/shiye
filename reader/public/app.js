@@ -57,6 +57,13 @@ const el = {
   bookNext: $('book-next'),
   bookProgress: $('book-progress'),
   bookPercent: $('book-percent'),
+  bookPlay: $('book-play'),
+  bookPlayLabel: $('book-play-label'),
+  bookStatus: $('book-status'),
+  bookClassifyBtn: $('book-classify-btn'),
+  bookClassifyBadge: $('book-classify-badge'),
+  bookVoiceBtn: $('book-voice-btn'),
+  bookVoiceName: $('book-voice-name'),
   bookStage: $('book-stage'),
   bookLoading: $('book-loading'),
   bookTocDialog: $('book-toc-dialog'),
@@ -215,11 +222,15 @@ const state = {
   books: [],
   book: null,
   bookToc: [],
+  bookChapter: { doc: null, lines: [], index: -1 },
+  bookPlay: { token: 0, playing: false, index: 0, total: 0 },
+  voiceMenuAnchor: null,
   playingEx: '',
   word: null,
   wordToken: 0,
   classify: {
     tab: 'article',
+    kind: '',
     data: null,
     loading: false,
     error: '',
@@ -792,13 +803,20 @@ function voiceOption(v) {
   return b
 }
 
+function voiceButtons() {
+  return [el.voiceBtn, el.bookVoiceBtn].filter(Boolean)
+}
+
 function syncVoicePicker() {
   const cur = voiceById(state.voice)
   const name = cur?.name || state.voice
   const label = cur ? `朗读音色：${name} · ${voiceMeta(cur)}` : `朗读音色：${name}`
+  for (const btn of voiceButtons()) {
+    btn.title = label
+    btn.setAttribute('aria-label', label)
+  }
   el.voiceName.textContent = name
-  el.voiceBtn.title = label
-  el.voiceBtn.setAttribute('aria-label', label)
+  if (el.bookVoiceName) el.bookVoiceName.textContent = name
   for (const b of el.voiceGroups.querySelectorAll('.vm-item')) {
     const on = b.dataset.voice === state.voice
     b.setAttribute('aria-selected', String(on))
@@ -818,8 +836,9 @@ function voiceMenuItems() {
   return [...el.voiceGroups.querySelectorAll('.vm-item')]
 }
 
-function openVoiceMenu() {
+function openVoiceMenu(anchor = el.voiceBtn) {
   if (!state.voices.length || isVoiceMenuOpen()) return
+  state.voiceMenuAnchor = anchor || el.voiceBtn
   syncVoicePicker()
   const pop = el.voiceMenu
   if (typeof pop.showPopover === 'function' && 'popover' in HTMLElement.prototype) {
@@ -829,7 +848,7 @@ function openVoiceMenu() {
   } else {
     pop.classList.add('is-open')
   }
-  el.voiceBtn.setAttribute('aria-expanded', 'true')
+  for (const btn of voiceButtons()) btn.setAttribute('aria-expanded', String(btn === state.voiceMenuAnchor))
   positionVoiceMenu()
   const items = voiceMenuItems()
   const cur = items.find((b) => b.dataset.voice === state.voice) || items[0]
@@ -842,14 +861,17 @@ function closeVoiceMenu(focusBtn = false) {
     if (typeof pop.hidePopover === 'function' && 'popover' in HTMLElement.prototype) pop.hidePopover()
     else pop.classList.remove('is-open')
   }
-  el.voiceBtn.setAttribute('aria-expanded', 'false')
-  if (focusBtn) el.voiceBtn.focus({ preventScroll: true })
+  for (const btn of voiceButtons()) btn.setAttribute('aria-expanded', 'false')
+  const anchor = state.voiceMenuAnchor || el.voiceBtn
+  state.voiceMenuAnchor = null
+  if (focusBtn) anchor?.focus({ preventScroll: true })
 }
 
 function positionVoiceMenu() {
   if (!isVoiceMenuOpen()) return
   const pop = el.voiceMenu
-  const r = el.voiceBtn.getBoundingClientRect()
+  const anchor = state.voiceMenuAnchor || el.voiceBtn
+  const r = anchor.getBoundingClientRect()
   const vw = document.documentElement.clientWidth
   const vh = window.innerHeight
   const gap = 8
@@ -874,8 +896,9 @@ function positionVoiceMenu() {
 
 function chooseVoice(id, focusBtn = true) {
   if (!voiceById(id)) return
-  const wasPlaying = state.playing
-  if (wasPlaying) stopPlayback(false)
+  const wasPlaying = state.playing || state.bookPlay.playing
+  if (state.playing) stopPlayback(false)
+  if (state.bookPlay.playing) stopBookPlayback(false)
   const changed = state.voice !== id
   state.voice = id
   if (changed) clearAudioUrls()
@@ -884,6 +907,7 @@ function chooseVoice(id, focusBtn = true) {
   if (changed) {
     announce(`音色已切换为 ${name}`)
     if (state.doc && !state.reading && !wasPlaying) setStatus(`${state.doc.lines.length} 行 · 音色 ${name}`)
+    if (state.book && !wasPlaying) updateBookStatus()
   }
   closeVoiceMenu(focusBtn)
 }
@@ -892,21 +916,24 @@ function bindVoicePicker() {
   // A press on the pill while the menu is open: the browser's light dismiss (auto popover) may already have closed it
   // before `click` arrives, so remember whether it was open at press time; otherwise the click would reopen it.
   let wasOpenAtPress = false
-  el.voiceBtn.addEventListener('pointerdown', () => {
-    wasOpenAtPress = isVoiceMenuOpen()
-  })
-  el.voiceBtn.addEventListener('click', () => {
-    const open = isVoiceMenuOpen()
-    if (open || wasOpenAtPress) closeVoiceMenu()
-    else openVoiceMenu()
-    wasOpenAtPress = false
-  })
+  for (const btn of voiceButtons()) {
+    btn.addEventListener('pointerdown', () => {
+      wasOpenAtPress = isVoiceMenuOpen() && state.voiceMenuAnchor === btn
+    })
+    btn.addEventListener('click', () => {
+      const open = isVoiceMenuOpen()
+      if (open || wasOpenAtPress) closeVoiceMenu()
+      else openVoiceMenu(btn)
+      wasOpenAtPress = false
+    })
+  }
   el.voiceGroups.addEventListener('click', (e) => {
     const b = e.target instanceof Element ? e.target.closest('.vm-item') : null
     if (b?.dataset.voice) chooseVoice(b.dataset.voice)
   })
   el.voiceMenu.addEventListener('toggle', (e) => {
-    el.voiceBtn.setAttribute('aria-expanded', String(e.newState === 'open'))
+    const open = e.newState === 'open'
+    for (const btn of voiceButtons()) btn.setAttribute('aria-expanded', String(open && btn === state.voiceMenuAnchor))
   })
   el.voiceMenu.addEventListener('keydown', (e) => {
     const items = voiceMenuItems()
@@ -925,7 +952,7 @@ function bindVoicePicker() {
   document.addEventListener('click', (e) => {
     if (!isVoiceMenuOpen()) return
     const path = e.composedPath()
-    if (path.includes(el.voiceMenu) || path.includes(el.voiceBtn)) return
+    if (path.includes(el.voiceMenu) || path.some((n) => voiceButtons().includes(n))) return
     closeVoiceMenu()
   })
   document.addEventListener('keydown', (e) => {
@@ -1558,24 +1585,87 @@ function englishHost(target) {
   return host
 }
 
-// Resolve the English word under a viewport point without wrapping text in spans.
-function wordRangeAt(x, y) {
-  let node = null
-  let offset = 0
-  if (document.caretRangeFromPoint) {
-    const r = document.caretRangeFromPoint(x, y)
-    if (r) {
-      node = r.startContainer
-      offset = r.startOffset
-    }
-  } else if (document.caretPositionFromPoint) {
-    const p = document.caretPositionFromPoint(x, y)
-    if (p) {
-      node = p.offsetNode
-      offset = p.offset
+// Resolve the English word under a point without wrapping text in spans.
+// iOS WebKit can hand back an element container from caretRangeFromPoint (or have no caret API inside
+// foliate's sandboxed iframe), so fall back to hit-testing the element and scanning its text nodes.
+function wordHitInElement(el, x, y) {
+  const doc = el?.ownerDocument
+  if (!doc) return null
+  let walker
+  try {
+    walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  } catch {
+    return null
+  }
+  let node
+  let guard = 0
+  while ((node = walker.nextNode()) && guard++ < 4000) {
+    const text = node.textContent || ''
+    if (!text.trim()) continue
+    const full = doc.createRange()
+    full.setStart(node, 0)
+    full.setEnd(node, text.length)
+    let onLine = false
+    try {
+      for (const rect of full.getClientRects()) {
+        if (x >= rect.left - 2 && x <= rect.right + 2 && y >= rect.top - 2 && y <= rect.bottom + 2) {
+          onLine = true
+          break
+        }
+      }
+    } catch {}
+    if (!onLine) continue
+    for (let i = 0; i < text.length; i++) {
+      if (/\s/.test(text[i])) continue
+      let rect
+      try {
+        const r = doc.createRange()
+        r.setStart(node, i)
+        r.setEnd(node, i + 1)
+        rect = r.getBoundingClientRect()
+      } catch {
+        continue
+      }
+      if (rect.width === 0 && rect.height === 0) continue
+      if (x >= rect.left - 1.5 && x <= rect.right + 1.5 && y >= rect.top - 2 && y <= rect.bottom + 2) {
+        const hit = wordFromNode(node, i)
+        if (hit) return hit
+      }
     }
   }
-  return wordFromNode(node, offset)
+  return null
+}
+
+function rangeHitFromPoint(doc, x, y) {
+  let node = null
+  let offset = 0
+  try {
+    if (typeof doc.caretRangeFromPoint === 'function') {
+      const r = doc.caretRangeFromPoint(x, y)
+      if (r) {
+        node = r.startContainer
+        offset = r.startOffset
+      }
+    } else if (typeof doc.caretPositionFromPoint === 'function') {
+      const p = doc.caretPositionFromPoint(x, y)
+      if (p) {
+        node = p.offsetNode
+        offset = p.offset
+      }
+    }
+  } catch {}
+  const hit = wordFromNode(node, offset)
+  if (hit) return hit
+  try {
+    const el = doc.elementFromPoint(x, y)
+    if (el) return wordHitInElement(el, x, y)
+  } catch {}
+  return null
+}
+
+// Resolve the English word under a viewport point without wrapping text in spans.
+function wordRangeAt(x, y) {
+  return rangeHitFromPoint(document, x, y)
 }
 
 function wordFromNode(node, offset) {
@@ -1997,6 +2087,7 @@ async function speakExample(li) {
   }
   stopExampleAudio()
   if (state.playing) stopPlayback(false)
+  if (state.bookPlay.playing) stopBookPlayback(false)
   state.playingEx = text
   syncExPlayButtons()
   try {
@@ -2244,6 +2335,23 @@ async function requestExamples(refresh) {
   }
 }
 
+function currentClassifySource() {
+  if (state.book) {
+    const lines = state.bookChapter.lines.length ? state.bookChapter.lines.slice() : bookChapterLines(currentBookDoc())
+    return lines.length ? { kind: 'book', title: state.book.meta?.title || '电子书', lines } : null
+  }
+  if (!state.doc) return null
+  return { kind: 'article', title: state.titleEn || state.doc.title || '', lines: state.en.map((x) => x || '') }
+}
+
+function vocabContextFor(sentence) {
+  if (state.book) {
+    return { sentence: sentence || '', title: state.book.meta?.title || '', url: 'book:' + (state.book.id || '') }
+  }
+  const doc = state.doc
+  return { sentence: sentence || '', title: state.titleEn || doc?.title || '', url: doc?.finalUrl || doc?.url || '' }
+}
+
 async function toggleWordInVocab() {
   const w = state.word
   if (!w || w.addSaving) return
@@ -2260,17 +2368,12 @@ async function toggleWordInVocab() {
       toast(`已把 ${w.display} 移出生词本`)
       announce(`${w.display} 已移出生词本`)
     } else {
-      const doc = state.doc
       const payload = {
         word: w.display,
         meaning: w.meaning,
         phonetic: w.phonetic,
         examples: w.examples,
-        context: {
-          sentence: w.context,
-          title: doc ? state.titleEn || doc.title : '',
-          url: doc ? doc.finalUrl || doc.url : '',
-        },
+        context: vocabContextFor(w.context),
       }
       const res = await fetch('/api/vocab', {
         method: 'POST',
@@ -2297,6 +2400,7 @@ async function speakWord(word) {
   if (!word) return
   stopExampleAudio()
   if (state.playing) stopPlayback(false)
+  if (state.bookPlay.playing) stopBookPlayback(false)
   try {
     const url = await getAudioUrl(word)
     wordAudio.src = url
@@ -3123,8 +3227,26 @@ function onClassifyTabShown(name) {
   else renderQuizPanel()
 }
 
+function syncClassifySourceUI() {
+  const book = Boolean(state.book)
+  const first = el.clTabArticle?.firstChild
+  if (first && first.nodeType === Node.TEXT_NODE) first.textContent = book ? '本章分类 ' : '本文分类 '
+  el.clTabArticle?.setAttribute('aria-label', book ? '本章分类' : '本文分类')
+  const sub = document.getElementById('classify-sub')
+  if (sub) {
+    sub.textContent = book
+      ? '按词根词缀拆解本章的单词，再用词库、闪卡和小测巩固。'
+      : '按词根词缀拆解译文里的单词，再用词库、闪卡和小测巩固。'
+  }
+}
+
 function openClassify() {
   closeWordCard()
+  if (state.book && !state.bookChapter.lines.length) {
+    const lines = bookChapterLines(currentBookDoc())
+    if (lines.length) state.bookChapter.lines = lines
+  }
+  syncClassifySourceUI()
   if (!el.classifyDialog.open) el.classifyDialog.showModal()
   selectClassifyTab(state.classify.tab)
 }
@@ -3148,6 +3270,7 @@ function resetClassify() {
   c.data = null
   c.loading = false
   c.error = ''
+  c.kind = ''
   c.roleFilter = 'all'
   c.openGroups = new Set()
   resetFlashDeck()
@@ -3158,6 +3281,11 @@ function resetClassify() {
   el.classifyBtn.title = '翻译完成后可按词根词缀分类学习'
   el.classifyBadge.hidden = true
   el.classifyBadge.textContent = '0'
+  if (el.bookClassifyBtn) el.bookClassifyBtn.disabled = true
+  if (el.bookClassifyBadge) {
+    el.bookClassifyBadge.hidden = true
+    el.bookClassifyBadge.textContent = '0'
+  }
   el.clArticleTotal.textContent = '0'
   el.clArticleBody.replaceChildren()
   state.lineEls.forEach((x) => x.classList.remove('is-located'))
@@ -3171,11 +3299,13 @@ function refreshClassify() {
 }
 
 async function loadClassify() {
-  const doc = state.doc
-  if (!doc) return null
+  const src = currentClassifySource()
+  if (!src) return null
   const c = state.classify
   const token = ++c.token
-  const payload = { title: state.titleEn || doc.title || '', lines: state.en.map((x) => x || '') }
+  c.kind = src.kind
+  syncClassifySourceUI()
+  const payload = { title: src.title, lines: src.lines }
   c.loading = true
   c.error = ''
   if (el.classifyDialog.open && c.tab === 'article') renderArticlePanel()
@@ -3206,8 +3336,13 @@ async function loadClassify() {
 
 function updateClassifyBadge() {
   const n = state.classify.data?.stats?.matched || 0
+  const text = n > 99 ? '99+' : String(n)
   el.classifyBadge.hidden = n === 0
-  el.classifyBadge.textContent = n > 99 ? '99+' : String(n)
+  el.classifyBadge.textContent = text
+  if (el.bookClassifyBadge) {
+    el.bookClassifyBadge.hidden = n === 0
+    el.bookClassifyBadge.textContent = text
+  }
   el.clArticleTotal.textContent = String(n)
 }
 
@@ -3271,8 +3406,9 @@ function clError(message, retryLabel) {
 function renderArticlePanel() {
   const c = state.classify
   const body = el.clArticleBody
+  const loadingText = c.kind === 'book' ? '正在按词根词缀拆解本章…' : '正在按词根词缀拆解译文…'
   if (c.loading) {
-    body.replaceChildren(clLoading('正在按词根词缀拆解译文…'))
+    body.replaceChildren(clLoading(loadingText))
     return
   }
   if (c.error) {
@@ -3281,7 +3417,7 @@ function renderArticlePanel() {
   }
   const data = c.data
   if (!data) {
-    body.replaceChildren(clLoading('正在按词根词缀拆解译文…'))
+    body.replaceChildren(clLoading(loadingText))
     return
   }
   const frag = document.createDocumentFragment()
@@ -3295,16 +3431,17 @@ function renderArticlePanel() {
   frag.append(statGrid)
   const totalGroups = data.groups.length
   const masteredGroups = data.groups.filter((g) => c.mastered.has(g.key)).length
+  const scope = c.kind === 'book' ? '本章' : '全文'
   frag.append(
     clEl(
       'p',
       'cl-meta',
-      `全文 ${stats.tokens} 词（${stats.unique} 个不同单词）· 已掌握 ${masteredGroups} / ${totalGroups} 组 · 词库 ${data.source.entries} 词 / ${data.source.libraryMorphemes} 个词根词缀（cigen · MIT）`,
+      `${scope} ${stats.tokens} 词（${stats.unique} 个不同单词）· 已掌握 ${masteredGroups} / ${totalGroups} 组 · 词库 ${data.source.entries} 词 / ${data.source.libraryMorphemes} 个词根词缀（cigen · MIT）`,
     ),
   )
   if (!totalGroups) {
     const empty = clEl('div', 'cl-empty')
-    empty.append(clEl('p', 'cl-empty-title', '这篇译文里暂时没有命中词库的单词'))
+    empty.append(clEl('p', 'cl-empty-title', c.kind === 'book' ? '这一章里暂时没有命中词库的单词' : '这篇译文里暂时没有命中词库的单词'))
     empty.append(clEl('p', '', '词库收录的是由常见词根词缀构成的单词；可以去词根词缀库浏览，或直接做闪卡与小测。'))
     empty.append(clBtn('wp-btn wp-btn-primary', '去词根词缀库看看', { data: { clGotoTab: 'library' } }))
     frag.append(empty)
@@ -3420,11 +3557,12 @@ function classifyWordItem(w) {
     const first = w.lines[0] + 1
     const more = w.lines.length > 1 ? ` 等 ${w.lines.length} 行` : ''
     const all = w.lines.map((i) => i + 1)
+    const book = Boolean(state.book)
     actions.append(
-      clBtn('wp-btn', '定位到译文', {
-        label: `定位到译文：${w.word}（第 ${first} 行${more}）`,
-        title: `第 ${all.slice(0, 6).join('、')}${all.length > 6 ? '…' : ''} 行`,
-        data: { clLocate: w.lines[0] },
+      clBtn('wp-btn', book ? '定位到正文' : '定位到译文', {
+        label: `${book ? '定位到正文' : '定位到译文'}：${w.word}（第 ${first} 行${more}）`,
+        title: book ? `在当前章节定位 ${w.word}` : `第 ${all.slice(0, 6).join('、')}${all.length > 6 ? '…' : ''} 行`,
+        data: { clLocate: w.lines[0], clLocateWord: w.word },
       }),
     )
   }
@@ -3864,13 +4002,16 @@ async function toggleClassifyVocab(word) {
       announce(`${word} 已移出生词本`)
     } else {
       const rec = c.data?.words?.[word]
-      const doc = state.doc
       const lineIdx = rec?.lines?.[0]
-      const sentence = Number.isInteger(lineIdx) && state.en[lineIdx] ? state.en[lineIdx] : ''
+      let sentence = ''
+      if (Number.isInteger(lineIdx)) {
+        if (state.book) sentence = state.bookChapter.lines[lineIdx] || ''
+        else if (state.en[lineIdx]) sentence = state.en[lineIdx]
+      }
       const payload = {
         word,
         meaning: rec?.meaning || '',
-        context: { sentence, title: state.titleEn || doc?.title || '', url: doc?.finalUrl || doc?.url || '' },
+        context: vocabContextFor(sentence),
       }
       const res = await fetch('/api/vocab', {
         method: 'POST',
@@ -3898,7 +4039,12 @@ async function toggleClassifyVocab(word) {
   }
 }
 
-function locateLine(index) {
+function locateLine(index, word = '') {
+  if (state.book) {
+    const line = state.bookChapter.lines[index] || ''
+    locateBookWord(word || line.slice(0, 60), line)
+    return
+  }
   const li = state.lineEls[index]
   if (!li) return
   if (el.classifyDialog.open) el.classifyDialog.close()
@@ -3954,7 +4100,7 @@ async function onClassifyClick(e) {
   }
   const locate = t.closest('[data-cl-locate]')
   if (locate) {
-    locateLine(Number(locate.dataset.clLocate))
+    locateLine(Number(locate.dataset.clLocate), locate.dataset.clLocateWord || '')
     return
   }
   const master = t.closest('[data-cl-master]')
@@ -4088,6 +4234,7 @@ async function waitForLine(i, token) {
 }
 
 function stopPlayback(announceStop = true) {
+  if (state.bookPlay.playing) stopBookPlayback(false)
   if (!state.playing) return
   state.playing = false
   state.playToken++
@@ -4307,6 +4454,8 @@ function bindBooks() {
   el.bookTocClose.addEventListener('click', () => el.bookTocDialog.close())
   el.bookTocList.addEventListener('click', onBookTocClick)
   bindLightDismiss(el.bookTocDialog)
+  el.bookPlay.addEventListener('click', toggleBookPlay)
+  el.bookClassifyBtn.addEventListener('click', openClassify)
   el.bookPrev.addEventListener('click', () => state.book?.view?.goLeft?.())
   el.bookNext.addEventListener('click', () => state.book?.view?.goRight?.())
   el.bookProgress.addEventListener('input', () => {
@@ -4491,22 +4640,269 @@ function bookCss() {
   const dark = document.documentElement.dataset.theme
     ? document.documentElement.dataset.theme === 'dark'
     : matchMedia('(prefers-color-scheme: dark)').matches
+  const root = getComputedStyle(document.documentElement)
+  const v = (name, fallback) => root.getPropertyValue(name).trim() || fallback
   const cs = getComputedStyle(document.body)
-  const bg = cs.backgroundColor || (dark ? 'rgb(18 17 16)' : 'rgb(244 238 227)')
-  const ink = cs.color || (dark ? 'rgb(236 228 215)' : 'rgb(36 31 25)')
-  const link = dark ? '#f08a63' : '#b0472b'
+  const bg = v('--bg', cs.backgroundColor || (dark ? 'rgb(18 17 16)' : 'rgb(244 238 227)'))
+  const ink = v('--ink', cs.color || (dark ? 'rgb(236 228 215)' : 'rgb(36 31 25)'))
+  const muted = v('--muted', dark ? '#a89c8c' : '#6f6456')
+  const line = v('--line', dark ? '#322c25' : '#e2d7c6')
+  const accent = v('--accent', dark ? '#f08a63' : '#b0472b')
+  const serif = v('--font-serif', 'Georgia, "Iowan Old Style", serif')
+  const sans = v('--font-sans', 'system-ui, sans-serif')
   return `
     @namespace epub "http://www.idpf.org/2007/ops";
     html { color-scheme: ${dark ? 'dark' : 'light'}; background: ${bg} !important; color: ${ink} !important; }
-    body { background: ${bg} !important; color: ${ink} !important; }
-    p, li, blockquote, dd { line-height: 1.7; }
+    body {
+      background: ${bg} !important;
+      color: ${ink} !important;
+      font-family: ${serif} !important;
+      line-height: 1.75;
+      -webkit-font-smoothing: antialiased;
+    }
+    p, li, blockquote, dd { line-height: 1.75; }
+    p { margin: 0 0 0.9em; }
+    h1, h2, h3, h4, h5, h6 { font-family: ${serif} !important; line-height: 1.3; color: ${ink} !important; }
+    a:link, a:visited { color: ${accent}; }
+    hr { border: 0; border-top: 1px solid ${line}; }
+    blockquote { color: ${muted}; }
+    code, pre, kbd, samp { font-family: ${sans} !important; }
     img, svg, video { max-width: 100%; height: auto; }
     pre { white-space: pre-wrap !important; }
-    a:link { color: ${link}; }
+    ::selection { background: color-mix(in oklab, ${accent} 26%, transparent); }
+    ::highlight(word-lookup) {
+      background-color: color-mix(in oklab, ${accent} 24%, transparent);
+      color: ${ink};
+      text-decoration: underline;
+      text-decoration-thickness: 0.12em;
+      text-underline-offset: 0.18em;
+    }
+    ::highlight(book-read) {
+      background-color: color-mix(in oklab, ${accent} 15%, transparent);
+    }
     @media (hover: none) {
       body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
     }
   `
+}
+
+function bookBlockElements(doc) {
+  if (!doc?.body) return []
+  const sel = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, dd, dt, figcaption, pre, td, th'
+  const out = []
+  let nodes
+  try {
+    nodes = doc.body.querySelectorAll(sel)
+  } catch {
+    return out
+  }
+  for (const node of nodes) {
+    if (node.parentElement?.closest(sel)) continue
+    const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
+    if (!text || !hasEnglish(text)) continue
+    out.push({ node, text })
+  }
+  return out
+}
+
+function bookChapterLines(doc) {
+  const lines = []
+  let chars = 0
+  for (const { text } of bookBlockElements(doc)) {
+    lines.push(text)
+    chars += text.length
+    if (lines.length >= 400 || chars > 60000) break
+  }
+  return lines
+}
+
+function splitBookSpeech(text) {
+  const parts = []
+  const raw = text.match(/[^.!?…]+[.!?…]+["'”’)\]]*|[^.!?…]+$/g) || [text]
+  for (const part of raw) {
+    let rest = part.replace(/\s+/g, ' ').trim()
+    if (!rest) continue
+    while (rest.length > 240) {
+      let cut = rest.lastIndexOf(' ', 240)
+      if (cut < 80) cut = 240
+      parts.push(rest.slice(0, cut).trim())
+      rest = rest.slice(cut).trim()
+    }
+    if (rest) parts.push(rest)
+  }
+  return parts
+}
+
+function bookSpeechSegments(doc) {
+  const out = []
+  let chars = 0
+  for (const { text } of bookBlockElements(doc)) {
+    for (const part of splitBookSpeech(text)) {
+      if (!hasEnglish(part)) continue
+      out.push(part)
+      chars += part.length
+      if (out.length >= 300 || chars > 24000) return out
+    }
+  }
+  return out
+}
+
+function currentBookDoc() {
+  const b = state.book
+  if (!b) return null
+  const contents = b.view?.renderer?.getContents?.() || []
+  const doc = contents.find((x) => x?.doc)?.doc
+  return doc || state.bookChapter.doc || null
+}
+
+function updateBookChapter(doc, index = -1) {
+  state.bookChapter = { doc, lines: bookChapterLines(doc), index }
+  if (state.bookPlay.playing) stopBookPlayback(false)
+  const ready = Boolean(state.book && state.bookChapter.lines.length)
+  if (el.bookPlay) el.bookPlay.disabled = !ready
+  if (el.bookClassifyBtn) {
+    el.bookClassifyBtn.disabled = !ready
+    el.bookClassifyBtn.title = ready ? '按词根词缀分类学习本章词汇' : '章节加载完成后可分类学习'
+  }
+  updateBookStatus()
+}
+
+function updateBookStatus(text) {
+  if (!el.bookStatus) return
+  if (typeof text === 'string' && text) {
+    el.bookStatus.textContent = text
+    return
+  }
+  const b = state.book
+  if (!b || state.bookPlay.playing) return
+  const parts = []
+  if (b.tocItem?.label) parts.push(b.tocItem.label)
+  if (state.bookChapter.lines.length) parts.push(`本章 ${state.bookChapter.lines.length} 段`)
+  el.bookStatus.textContent = parts.join(' · ') || '点词查词 · 点「朗读本章」听英文'
+}
+
+function updateBookPlayUI() {
+  if (!el.bookPlay) return
+  const playing = state.bookPlay.playing
+  el.bookPlay.classList.toggle('is-playing', playing)
+  if (el.bookPlayLabel) el.bookPlayLabel.textContent = playing ? '停止朗读' : '朗读本章'
+}
+
+async function toggleBookPlay() {
+  if (state.bookPlay.playing) {
+    stopBookPlayback()
+    return
+  }
+  const doc = currentBookDoc()
+  if (!doc) return
+  const texts = bookSpeechSegments(doc)
+  if (!texts.length) {
+    toast('这一章没有可朗读的英文内容')
+    return
+  }
+  stopPlayback(false)
+  stopExampleAudio()
+  const token = ++state.bookPlay.token
+  state.bookPlay.playing = true
+  state.bookPlay.index = 0
+  state.bookPlay.total = texts.length
+  updateBookPlayUI()
+  announce('开始朗读本章')
+  let played = false
+  try {
+    for (let i = 0; i < texts.length; i++) {
+      if (token !== state.bookPlay.token) return
+      state.bookPlay.index = i
+      updateBookStatus(`正在朗读 ${String(i + 1).padStart(2, '0')} / ${texts.length} · ${voiceNameOf(state.voice)}`)
+      const url = await getAudioUrl(texts[i])
+      if (token !== state.bookPlay.token) return
+      audio.src = url
+      await audio.play()
+      played = true
+      await waitEnded()
+    }
+  } catch (e) {
+    if (token !== state.bookPlay.token) return
+    toast(e.message || '朗读失败')
+  } finally {
+    if (token === state.bookPlay.token) {
+      state.bookPlay.playing = false
+      updateBookPlayUI()
+      updateBookStatus()
+      if (played) announce('本章朗读完成')
+    }
+  }
+}
+
+function stopBookPlayback(announceStop = true) {
+  if (!state.bookPlay.playing) return
+  state.bookPlay.playing = false
+  state.bookPlay.token++
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+  const r = endWaiter
+  endWaiter = null
+  r?.()
+  updateBookPlayUI()
+  updateBookStatus()
+  if (announceStop) announce('已停止朗读')
+}
+
+function findWordRangeInDoc(doc, word) {
+  if (!doc || !word) return null
+  const lower = word.toLowerCase()
+  let walker
+  try {
+    walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+  } catch {
+    return null
+  }
+  let node
+  let guard = 0
+  while ((node = walker.nextNode()) && guard++ < 20000) {
+    const text = node.textContent || ''
+    if (!text) continue
+    const idx = text.toLowerCase().indexOf(lower)
+    if (idx < 0) continue
+    const before = idx > 0 ? text[idx - 1] : ''
+    const after = text[idx + word.length] || ''
+    if (/[A-Za-z]/.test(before) || /[A-Za-z]/.test(after)) continue
+    const range = doc.createRange()
+    range.setStart(node, idx)
+    range.setEnd(node, idx + word.length)
+    return range
+  }
+  return null
+}
+
+async function locateBookWord(word, fallbackText = '') {
+  const b = state.book
+  if (!b?.view) return
+  const docs = (b.view.renderer?.getContents?.() || []).map((x) => x.doc).filter(Boolean)
+  if (!docs.length && state.bookChapter.doc) docs.push(state.bookChapter.doc)
+  for (const doc of docs) {
+    const range = findWordRangeInDoc(doc, word) || (fallbackText ? findWordRangeInDoc(doc, fallbackText.slice(0, 60)) : null)
+    if (!range) continue
+    if (el.classifyDialog.open) el.classifyDialog.close()
+    try {
+      b.view.renderer?.scrollToAnchor?.(range, false)
+    } catch {}
+    return
+  }
+  const sections = b.view.book?.sections || []
+  for (let i = 0; i < sections.length; i++) {
+    try {
+      const doc = await sections[i].createDocument()
+      const range = findWordRangeInDoc(doc, word)
+      if (!range) continue
+      if (el.classifyDialog.open) el.classifyDialog.close()
+      const cfi = b.view.getCFI(i, range)
+      await b.view.goTo(cfi)
+      return
+    } catch {}
+  }
+  toast('书中没有找到这个词')
 }
 
 function flattenToc(items, depth = 0, out = []) {
@@ -4571,11 +4967,15 @@ async function openBook(id) {
   view.setAttribute('aria-label', '电子书正文')
   view.addEventListener('load', (e) => {
     const doc = e.detail?.doc
-    if (doc) attachBookWordLookup(doc)
+    if (!doc) return
+    attachBookWordLookup(doc)
+    if (state.book?.view === view) updateBookChapter(doc, e.detail?.index ?? -1)
   })
   view.addEventListener('relocate', onBookRelocate)
   el.bookStage.append(view)
 
+  stopBookPlayback(false)
+  state.bookChapter = { doc: null, lines: [], index: -1 }
   state.book = {
     id,
     meta,
@@ -4592,6 +4992,12 @@ async function openBook(id) {
   el.bookTocCount.textContent = ''
   el.bookPrev.disabled = true
   el.bookNext.disabled = true
+  el.bookPlay.disabled = true
+  el.bookClassifyBtn.disabled = true
+  el.bookClassifyBadge.hidden = true
+  el.bookClassifyBadge.textContent = '0'
+  el.bookStatus.textContent = '正在打开…'
+  updateBookPlayUI()
   el.bookProgress.value = String(state.book.lastFraction)
   el.bookPercent.textContent = Math.round(state.book.lastFraction * 100) + '%'
   el.bookLoading.hidden = false
@@ -4661,6 +5067,11 @@ async function openBook(id) {
     } catch {}
     view.remove()
     state.book = null
+    state.bookChapter = { doc: null, lines: [], index: -1 }
+    el.bookPlay.disabled = true
+    el.bookClassifyBtn.disabled = true
+    el.bookStatus.textContent = ''
+    updateBookPlayUI()
     el.bookLoading.hidden = false
     el.bookLoading.textContent = `无法打开这本电子书：${e?.message || '文件格式不受支持'}`
     toast('无法打开这本电子书')
@@ -4677,6 +5088,7 @@ function onBookRelocate(e) {
   if (state.word) closeWordCard()
   el.bookProgress.value = String(pct)
   el.bookPercent.textContent = Math.round(pct * 100) + '%'
+  if (!state.bookPlay.playing) updateBookStatus()
   scheduleBookSave()
 }
 
@@ -4715,6 +5127,9 @@ async function closeBookView({ toShelf = false } = {}) {
     } catch {}
   }
   closeWordCard()
+  stopBookPlayback(false)
+  closeVoiceMenu()
+  if (el.classifyDialog.open) el.classifyDialog.close()
   if (el.bookTocDialog.open) el.bookTocDialog.close()
   if (b?.view) {
     try {
@@ -4724,6 +5139,13 @@ async function closeBookView({ toShelf = false } = {}) {
   }
   state.book = null
   state.bookToc = []
+  state.bookChapter = { doc: null, lines: [], index: -1 }
+  resetClassify()
+  syncClassifySourceUI()
+  el.bookPlay.disabled = true
+  el.bookClassifyBtn.disabled = true
+  el.bookStatus.textContent = ''
+  updateBookPlayUI()
   el.bookView.hidden = true
   el.doc.hidden = true
   el.hero.hidden = false
@@ -4772,66 +5194,104 @@ function onBookTocClick(e) {
 }
 
 function wordRangeAtInDoc(doc, x, y) {
-  let node = null
-  let offset = 0
-  if (doc.caretRangeFromPoint) {
-    const r = doc.caretRangeFromPoint(x, y)
-    if (r) {
-      node = r.startContainer
-      offset = r.startOffset
-    }
-  } else if (doc.caretPositionFromPoint) {
-    const p = doc.caretPositionFromPoint(x, y)
-    if (p) {
-      node = p.offsetNode
-      offset = p.offset
-    }
-  }
-  return wordFromNode(node, offset)
+  return rangeHitFromPoint(doc, x, y)
 }
 
 function attachBookWordLookup(doc) {
   if (!doc || BOOK_DOCS.has(doc)) return
   BOOK_DOCS.add(doc)
-  const press = { timer: null, start: null }
-  const cancel = () => {
+  const press = { timer: null, start: null, touchStart: null, touchTimer: null, longPressedAt: 0 }
+  const cancelPress = () => {
     clearTimeout(press.timer)
     press.timer = null
     press.start = null
   }
-  doc.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return
-    if (!wordRangeAtInDoc(doc, e.clientX, e.clientY)) return
-    press.start = { x: e.clientX, y: e.clientY }
+  const cancelTouch = () => {
+    clearTimeout(press.touchTimer)
+    press.touchTimer = null
+    press.touchStart = null
+  }
+  const startPress = (x, y) => {
+    if (!wordRangeAtInDoc(doc, x, y)) return
+    press.start = { x, y }
     clearTimeout(press.timer)
     press.timer = setTimeout(() => {
       press.timer = null
+      press.longPressedAt = Date.now()
       suppressClickUntil = Date.now() + 800
       if (!press.start) return
       const hit = wordRangeAtInDoc(doc, press.start.x, press.start.y)
       if (hit) openBookWord(hit)
     }, 420)
-  })
-  doc.addEventListener('pointermove', (e) => {
-    if (!press.timer || !press.start) return
-    if (Math.abs(e.clientX - press.start.x) > 10 || Math.abs(e.clientY - press.start.y) > 10) cancel()
-  })
-  doc.addEventListener('pointerup', cancel)
-  doc.addEventListener('pointercancel', cancel)
-  doc.addEventListener('contextmenu', (e) => {
-    if (matchMedia('(hover: none)').matches && wordRangeAtInDoc(doc, e.clientX, e.clientY)) e.preventDefault()
-  })
-  doc.addEventListener('click', (e) => {
-    if (e.target?.closest?.('a[href]')) return
-    if (Date.now() < suppressClickUntil) return
+  }
+  const handleTap = (x, y, target, fromTouch = false) => {
+    if (target?.closest?.('a[href]')) return
     const sel = doc.getSelection?.()
     if (sel && !sel.isCollapsed && String(sel).trim().length > 1) return
-    const hit = wordRangeAtInDoc(doc, e.clientX, e.clientY)
+    const hit = wordRangeAtInDoc(doc, x, y)
     if (!hit) {
       if (state.word) closeWordCard()
       return
     }
+    if (fromTouch) suppressClickUntil = Date.now() + 500
     openBookWord(hit)
+  }
+  doc.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return
+    startPress(e.clientX, e.clientY)
+  })
+  doc.addEventListener('pointermove', (e) => {
+    if (!press.timer || !press.start) return
+    if (Math.abs(e.clientX - press.start.x) > 10 || Math.abs(e.clientY - press.start.y) > 10) cancelPress()
+  })
+  doc.addEventListener('pointerup', cancelPress)
+  doc.addEventListener('pointercancel', cancelPress)
+  // iOS Safari inside a sandboxed iframe: keep a plain touch path for both long-press and tap so a word
+  // still opens its card when pointer/click events are missing or swallowed by the paginator.
+  doc.addEventListener('touchstart', (e) => {
+    if (e.touches.length > 1) return
+    const t = e.changedTouches[0]
+    if (!t) return
+    cancelTouch()
+    press.touchStart = { x: t.clientX, y: t.clientY, at: Date.now() }
+    if (!press.timer) {
+      press.touchTimer = setTimeout(() => {
+        press.touchTimer = null
+        press.longPressedAt = Date.now()
+        if (!press.touchStart) return
+        if (!wordRangeAtInDoc(doc, press.touchStart.x, press.touchStart.y)) return
+        suppressClickUntil = Date.now() + 800
+        const hit = wordRangeAtInDoc(doc, press.touchStart.x, press.touchStart.y)
+        if (hit) openBookWord(hit)
+      }, 420)
+    }
+  }, { passive: true })
+  doc.addEventListener('touchmove', (e) => {
+    const t = e.changedTouches[0]
+    if (!t || !press.touchStart) return
+    if (Math.abs(t.clientX - press.touchStart.x) > 10 || Math.abs(t.clientY - press.touchStart.y) > 10) {
+      cancelTouch()
+      cancelPress()
+    }
+  }, { passive: true })
+  doc.addEventListener('touchend', (e) => {
+    const start = press.touchStart
+    const wasLong = Date.now() - press.longPressedAt < 1200
+    cancelTouch()
+    cancelPress()
+    if (wasLong || !start) return
+    const t = e.changedTouches[0]
+    if (!t) return
+    if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) return
+    if (Date.now() - start.at > 600) return
+    handleTap(t.clientX, t.clientY, e.target, true)
+  })
+  doc.addEventListener('contextmenu', (e) => {
+    if (matchMedia('(hover: none)').matches && wordRangeAtInDoc(doc, e.clientX, e.clientY)) e.preventDefault()
+  })
+  doc.addEventListener('click', (e) => {
+    if (Date.now() < suppressClickUntil) return
+    handleTap(e.clientX, e.clientY, e.target)
   })
 }
 

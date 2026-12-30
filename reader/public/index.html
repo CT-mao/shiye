@@ -185,10 +185,33 @@
         <p class="doc-source" id="book-source"></p>
       </div>
 
-      <header class="book-head">
+      <header class="doc-head book-head">
         <h1 id="book-title" tabindex="-1"></h1>
         <p class="book-meta" id="book-meta"></p>
       </header>
+
+      <div class="reader-bar book-toolbar">
+        <button class="btn-play" id="book-play" type="button" disabled>
+          <svg class="icon icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.2 5.6v12.8L19 12 8.2 5.6Z" fill="currentColor"/></svg>
+          <svg class="icon icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/></svg>
+          <span class="play-label" id="book-play-label">朗读本章</span>
+        </button>
+        <div class="reader-status">
+          <p class="reader-status-text" id="book-status" aria-live="off"></p>
+        </div>
+        <button class="btn-ghost classify-open" id="book-classify-btn" type="button" disabled title="按词根词缀分类学习本章词汇" aria-label="词汇分类学习">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.3 12 3.1l7.5 3.2L12 9.5 4.5 6.3Zm0 5.7L12 15.2l7.5-3.2M4.5 17.7 12 21l7.5-3.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>词汇分类</span>
+          <span class="classify-badge" id="book-classify-badge" hidden>0</span>
+        </button>
+        <div class="voice-wrap">
+          <button class="voice-btn" id="book-voice-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="voice-menu" aria-label="朗读音色" title="朗读音色">
+            <svg class="icon voice-wave" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.2v3.6M8.2 7.6v8.8M12 4.8v14.4M15.8 8.4v7.2M19.5 10.6v2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            <span class="voice-name" id="book-voice-name">Heart</span>
+            <svg class="icon voice-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7.5 10 4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+        </div>
+      </div>
 
       <div class="book-bar">
         <button class="btn-ghost book-nav" id="book-prev" type="button" aria-label="上一页">上一页</button>
@@ -265,9 +288,9 @@
       <button class="vocab-tab" id="tab-favorites" type="button" role="tab" aria-selected="false" aria-controls="vocab-panel-favorites" tabindex="-1">收藏例句 <span class="vocab-total" id="favorites-total">0</span></button>
     </div>
     <div class="vocab-panel" id="vocab-panel-words" role="tabpanel" aria-labelledby="tab-words" tabindex="0">
-      <p class="vocab-hint">在译文里点按或长按单词，查词后就能收进这里。</p>
+      <p class="vocab-hint">在译文或电子书里点按或长按单词，查词后就能收进这里。</p>
       <ul class="vocab-list" id="vocab-list"></ul>
-      <p class="vocab-empty" id="vocab-empty">还没有生词。去译文里点一个不认识的单词吧。</p>
+      <p class="vocab-empty" id="vocab-empty">还没有生词。去译文或书里点一个不认识的单词吧。</p>
     </div>
     <div class="vocab-panel" id="vocab-panel-favorites" role="tabpanel" aria-labelledby="tab-favorites" tabindex="0" hidden>
       <p class="vocab-hint">只保存例句本身，换一批例句时不会被换掉。</p>
