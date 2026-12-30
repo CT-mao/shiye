@@ -219,7 +219,7 @@ async function handleRead(req, res) {
   res.flushHeaders?.()
 
   const send = (ev) => {
-    if (!res.writableEnded) res.write(JSON.stringify(ev) + '\n')
+    if (!ac.signal.aborted && !res.writableEnded) res.write(JSON.stringify(ev) + '\n')
   }
 
   const meta = {
@@ -323,6 +323,8 @@ async function handleRead(req, res) {
         batchSize: items.length,
         maxChars: 1600,
         onLine: (i, text) => {
+          // Stopped while the model was answering: keep nothing from this batch.
+          if (ac.signal.aborted) return
           if (firstOpen && i === 0) {
             titleEn = text
             send({ type: 'title', en: text })

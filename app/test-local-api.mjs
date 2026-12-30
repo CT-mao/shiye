@@ -327,6 +327,13 @@ ok((await call('POST', '/api/history', {})).status === 405, 'error: POST /api/hi
       )
     }
     if (path === '/plain') return send('text/html; charset=utf-8', '<!doctype html><html><head><title>无订阅</title></head><body><p>没有订阅源</p></body></html>')
+    if (path === '/stop-article') {
+      return send(
+        'text/html; charset=utf-8',
+        '<!doctype html><html><head><meta charset="utf-8"><title>停止测试</title></head><body><article><h1>停止测试</h1>' +
+          '<p>第一段中文，用来验证停止翻译会取消模型的请求。</p><p>第二段中文，同样的内容。</p></article></body></html>',
+      )
+    }
     if (path === '/docs/_sidebar.md') return send('text/markdown; charset=utf-8', '- [首页](/)\n- [Guide](guide)\n  - [Second](guide2.md)\n')
     if (path === '/docs/guide.md') {
       return send('text/markdown; charset=utf-8', '# Guide\n\nThis guide chapter explains how the local documentation site works.\n\n- First item\n- Second item\n')
@@ -390,6 +397,59 @@ ok((await call('POST', '/api/history', {})).status === 405, 'error: POST /api/hi
     const dx2 = await post('/api/read', { url: FX + '/docs/#/guide' })
     const dx2Ev = nd(dx2.j)
     ok(dx2.status === 200 && dx2Ev[0]?.cached === true && dx2Ev[0].doc.nav?.length === 3, 'read: a cached docsify read keeps the nav', JSON.stringify(dx2Ev[0]?.doc?.nav))
+
+    // stopping mid-batch: the signal passed to the read must reach the model request, so "stop
+    // translating" cancels it instead of letting the model finish in the background
+    const stopState = { requests: 0, aborted: 0 }
+    const stopModel = createServer((req, res) => {
+      req.resume()
+      req.on('end', () => {
+        stopState.requests++
+        let gone = false
+        res.on('close', () => {
+          if (!res.writableEnded) {
+            gone = true
+            stopState.aborted++
+          }
+        })
+        setTimeout(() => {
+          if (gone) return
+          const content = '1. [EN] first line\n2. [EN] second line'
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' })
+          res.end(JSON.stringify({ id: 'stop-mock', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] }))
+        }, 1500)
+      })
+    })
+    await new Promise((r) => stopModel.listen(0, '127.0.0.1', r))
+    const stopBase = `http://127.0.0.1:${stopModel.address().port}/v1`
+    await post('/api/settings', { provider: 'openai', openai: { baseUrl: stopBase, apiKey: 'sk-stop-test', translateModel: 'mock-translate', chatModel: 'mock-chat' } })
+    const acStop = new AbortController()
+    let stopAs = 'finished'
+    let stopEvents = ''
+    try {
+      const res = await handleApi('POST', '/api/read', { url: FX + '/stop-article' }, { signal: acStop.signal })
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+      let got = ''
+      for (let i = 0; i < 100 && stopState.requests === 0; i++) await new Promise((r) => setTimeout(r, 20))
+      acStop.abort()
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (done) break
+        got += value
+      }
+      stopEvents = got
+    } catch (e) {
+      stopAs = e?.name
+    }
+    await new Promise((r) => setTimeout(r, 300))
+    const stopStored = await storage.articleGet(await sha1Hex(`openai|${stopBase}|mock-translate|${FX}/stop-article`))
+    ok(
+      stopAs === 'AbortError' && stopState.aborted === 1 && !stopEvents.includes('"type":"line"') && !stopStored,
+      'read: stopping mid-batch aborts the model request and keeps no lines',
+      `client ${stopAs} · upstream aborted ${stopState.aborted} · ${stopState.requests} request(s)`,
+    )
+    stopModel.close()
+    await post('/api/settings', { provider: 'ollama' })
     await del('/api/history')
   } finally {
     fx.close()

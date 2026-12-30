@@ -1214,6 +1214,15 @@ progress::-moz-progress-bar {
 .vocab-btn svg,
 .model-btn svg { width: 17px; height: 17px; flex: none; }
 
+/* Subscriptions and the vocabulary book are icon-only in the top bar (no text labels): a square
+   button like the settings / theme buttons, with the count as a badge on the corner. */
+.vocab-btn {
+  position: relative;
+  width: 2.5rem;
+  padding: 0;
+  justify-content: center;
+}
+
 .vocab-btn:hover,
 .model-btn:hover {
   color: var(--ink);
@@ -1234,6 +1243,17 @@ progress::-moz-progress-bar {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+}
+
+.vocab-btn .vocab-count {
+  position: absolute;
+  top: -0.3rem;
+  right: -0.32rem;
+  min-width: 1.1rem;
+  height: 1.1rem;
+  padding: 0 0.26rem;
+  font-size: 0.62rem;
+  box-shadow: 0 0 0 2px var(--bg);
 }
 
 ::highlight(word-lookup) {
@@ -1670,7 +1690,10 @@ dialog:modal { overscroll-behavior: contain; }
 .vocab-tab .vocab-total { margin-left: 0; }
 
 .vocab-panel {
-  flex: 1;
+  /* flex-basis: auto (not 0%) so the panel's content height contributes to the dialog's intrinsic
+     height: WebKit 16 (iOS 16) sizes a fit-content <dialog> holding a flex-basis-0 scroll panel as if
+     the panel were empty, leaving only the head and foot on screen. */
+  flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -2845,7 +2868,7 @@ dialog:modal { overscroll-behavior: contain; }
 .settings-form {
   display: flex;
   flex-direction: column;
-  flex: 1;
+  flex: 1 1 auto; /* see .vocab-panel: keep the form's content height in the dialog's intrinsic height */
   min-height: 0;
 }
 
@@ -3220,7 +3243,6 @@ dialog:modal { overscroll-behavior: contain; }
   .lede { margin-inline-start: 0; }
   .url-form { margin-inline: 0; }
   .form-hint { text-align: left; }
-  .vocab-btn { padding: 0 0.7rem 0 0.55rem; }
   .model-btn { width: 2.5rem; padding: 0; justify-content: center; }
   .model-btn-label { display: none; }
   .wp-head { padding: 0.75rem 0.7rem 0.4rem 0.85rem; }
@@ -3228,6 +3250,10 @@ dialog:modal { overscroll-behavior: contain; }
   .vocab-dialog {
     width: 100%;
     max-width: 100%;
+    /* Bottom sheet with a definite height: WebKit 16 (iOS 16) collapses a fit-content <dialog> whose
+       flex children scroll (the settings / history sheet showed only its head and foot, too short to
+       use). A fixed height gives the scroll panel its full room on every engine. */
+    height: 86vh;
     max-height: 86vh;
     margin: auto 0 0;
     /* bottom sheet: its foot stays above the home indicator */
@@ -3244,14 +3270,15 @@ dialog:modal { overscroll-behavior: contain; }
 }
 
 @media (max-width: 380px) {
-  .vocab-btn-label { display: none; }
-  .vocab-btn { padding: 0 0.55rem; }
   .voice-btn { max-width: 7.6rem; }
 }
 
 @media (max-width: 420px) {
   .hero h1 { font-size: 1.95rem; }
   .brand-text span { display: none; }
+  /* Icon-only top bar: keep the four buttons on one row even on 320 px phones. */
+  .topbar { gap: 0.5rem; }
+  .topbar-actions { gap: 0.5rem; }
   .line { grid-template-columns: 1.6rem minmax(0, 1fr) 2.1rem; gap: 0 0.55rem; }
   .line-no { font-size: 0.7rem; }
 }

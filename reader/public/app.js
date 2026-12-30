@@ -1008,9 +1008,14 @@ async function streamRead(body, signal, lazy) {
     throw new Error(j.error || `请求失败（HTTP ${res.status}）`)
   }
   const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  const aborted = () => new DOMException('Aborted', 'AbortError')
   let buf = ''
   let doneEv = null
   const consume = (line) => {
+    // "Stop translating" aborts the request, but a WebView does not always reject a response body that
+    // is already being read: drop anything still queued once the signal is aborted, so no line lands
+    // in the page after the reader stopped.
+    if (signal?.aborted) throw aborted()
     const ev = handleEvent(JSON.parse(line), lazy)
     if (!ev) return
     if (ev.type === 'done') doneEv = ev
@@ -1018,6 +1023,7 @@ async function streamRead(body, signal, lazy) {
   }
   try {
     for (;;) {
+      if (signal?.aborted) throw aborted()
       const { value, done } = await reader.read()
       if (done) break
       buf += value
@@ -1028,6 +1034,7 @@ async function streamRead(body, signal, lazy) {
         if (line) consume(line)
       }
     }
+    if (signal?.aborted) throw aborted()
     const tail = buf.trim()
     if (tail) consume(tail)
   } catch (e) {

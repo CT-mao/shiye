@@ -605,7 +605,7 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
   const MOCK_PORT = await freePort(9464)
   const FIX_PORT = await freePort(9463)
   const CHILD_PORT = await freePort(9462)
-  const mockState = { requests: [], delay: 0 }
+  const mockState = { requests: [], delay: 0, aborted: 0 }
   const mock = createServer(async (req, res) => {
     const send = (status, obj) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' })
@@ -626,10 +626,19 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
         body = JSON.parse(raw)
       } catch {}
       mockState.requests.push({ path: req.url, auth: req.headers.authorization || '', body })
+      // A client that stops translating closes its connection while the model is still "thinking".
+      let aborted = false
+      res.on('close', () => {
+        if (!res.writableEnded) {
+          aborted = true
+          mockState.aborted++
+        }
+      })
       if ((req.headers.authorization || '') !== 'Bearer ' + MOCK_KEY) {
         return send(401, { error: { message: 'Incorrect API key provided' } })
       }
       if (mockState.delay) await new Promise((r) => setTimeout(r, mockState.delay))
+      if (aborted) return
       const prompt = (body.messages || []).map((m) => m.content).join('\n')
       let content = ''
       if (/Reply with ONLY one compact JSON object/.test(prompt)) {
@@ -918,6 +927,36 @@ ok((await jpost('/api/favorites', null, 'PUT')).status === 405, 'error: PUT /api
     ok(trReq && trReq.body.model === 'mock-translate' && trReq.auth === 'Bearer ' + MOCK_KEY, 'openai: translation request uses the translate model')
     const oa2 = await readStream(`http://127.0.0.1:${FIX_PORT}/`, undefined, {}, CHILD)
     ok(oa2?.done?.cached === true && oa2?.done?.provider === 'openai', 'openai: read cache is namespaced by provider/base/model', `wall ${oa2?.wall} ms`)
+
+    // stopping mid-batch (the page aborts /api/read) must cancel the upstream model request too
+    mockState.requests.length = 0
+    mockState.aborted = 0
+    mockState.delay = 2500
+    const stopUrl = `http://127.0.0.1:${FIX_PORT}/stop-${Date.now().toString(36)}`
+    const acStop = new AbortController()
+    const stopPending = fetch(CHILD + '/api/read', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: stopUrl, refresh: true }),
+      signal: acStop.signal,
+    })
+      .then(async (r) => {
+        await r.text()
+        return 'finished'
+      })
+      .catch((e) => e.name)
+    await new Promise((r) => setTimeout(r, 900))
+    acStop.abort()
+    const stopAs = await stopPending
+    await new Promise((r) => setTimeout(r, 600))
+    mockState.delay = 0
+    ok(
+      stopAs === 'AbortError' && mockState.aborted >= 1 && mockState.requests.length === 1,
+      'openai: stopping a read aborts the upstream model request',
+      `client ${stopAs} · upstream closed early ${mockState.aborted} · ${mockState.requests.length} request(s)`,
+    )
+    // the first request of a read records history before streaming: drop this test's entry
+    await cpost('/api/history?url=' + encodeURIComponent(stopUrl), null, 'DELETE')
     ok(s0.level === 'off' && trReq && !/vocabulary within/.test(JSON.stringify(trReq.body)), 'level: default "off" adds no vocabulary rule to the prompt')
 
     // ---- vocabulary learning level: prompt rule + best-effort rewrite pass ----

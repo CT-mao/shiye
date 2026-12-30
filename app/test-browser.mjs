@@ -728,6 +728,66 @@ ok(
   JSON.stringify(dxHist.j.items?.map((x) => x.title)),
 )
 
+/* ---------- 7e. phone layout: icon-only top bar, tall bottom sheets ---------- */
+
+await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+await sleep(500)
+const mTop = await evaluate(`(() => {
+  const rect = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } }
+  const text = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('vocab-count'))).map((n) => n.textContent.trim()).join('')
+  const subs = document.getElementById('subs-btn')
+  const vocab = document.getElementById('vocab-btn')
+  const buttons = ['settings-btn', 'subs-btn', 'vocab-btn', 'theme-toggle'].map((id) => ({ id, ...rect(document.getElementById(id)) }))
+  return {
+    subsText: text(subs), vocabText: text(vocab),
+    subsLabel: subs.getAttribute('aria-label'), vocabLabel: vocab.getAttribute('aria-label'),
+    buttons, sameRow: new Set(buttons.map((b) => b.top)).size === 1,
+    brand: rect(document.getElementById('brand-btn')),
+    actionsRight: Math.round(document.querySelector('.topbar-actions').getBoundingClientRect().right),
+    vw: document.documentElement.clientWidth,
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+  }
+})()`)
+console.log('  phone top bar:', JSON.stringify(mTop))
+ok(
+  mTop.subsText === '' && mTop.vocabText === '' && mTop.subsLabel && mTop.vocabLabel && mTop.sameRow &&
+    mTop.buttons.every((b) => b.width >= 38 && b.height >= 38 && b.left >= 0 && b.right <= mTop.vw) &&
+    mTop.actionsRight <= mTop.vw && mTop.brand.right < mTop.buttons[0].left && !mTop.overflow,
+  'phone: the top bar is icon-only for subscriptions and vocabulary, one row, nothing clipped',
+  `${mTop.buttons.map((b) => b.width + 'x' + b.height).join(' ')} · brand ${mTop.brand.width}px`,
+)
+await shot('app-09-phone-topbar')
+
+await clickSelector('#settings-btn')
+await waitFor(`document.getElementById('settings-dialog')?.open`, 5000)
+await sleep(300)
+const mSet = await evaluate(`(() => {
+  const d = document.getElementById('settings-dialog')
+  const r = d.getBoundingClientRect()
+  const body = document.getElementById('settings-panel-model')
+  return { height: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight, bodyHeight: Math.round(body.getBoundingClientRect().height), scrollable: body.scrollHeight > body.clientHeight }
+})()`)
+console.log('  phone settings sheet:', JSON.stringify(mSet))
+ok(mSet.height >= mSet.vh * 0.75 && mSet.top >= 0 && mSet.bottom <= mSet.vh + 0.5 && mSet.bodyHeight >= 200, 'phone: the settings bottom sheet is tall enough to work in (not collapsed)', `${mSet.height}px tall · body ${mSet.bodyHeight}px · scrollable ${mSet.scrollable}`)
+await shot('app-09-settings-mobile')
+await clickSelector('#settings-close')
+await sleep(250)
+
+await clickSelector('#brand-btn')
+await waitFor(`document.getElementById('history-dialog')?.open && document.querySelectorAll('#history-list .history-item').length > 0`, 5000)
+await sleep(300)
+const mHist = await evaluate(`(() => {
+  const d = document.getElementById('history-dialog')
+  const r = d.getBoundingClientRect()
+  const body = document.getElementById('history-panel')
+  return { height: Math.round(r.height), top: Math.round(r.top), bottom: Math.round(r.bottom), vh: window.innerHeight, items: document.querySelectorAll('#history-list .history-item').length, bodyHeight: Math.round(body.getBoundingClientRect().height) }
+})()`)
+console.log('  phone history sheet:', JSON.stringify(mHist))
+ok(mHist.height >= mHist.vh * 0.6 && mHist.top >= 0 && mHist.bottom <= mHist.vh + 0.5 && mHist.items > 0 && mHist.bodyHeight >= 120, 'phone: the reading-history bottom sheet is tall enough to work in (not collapsed)', `${mHist.height}px tall · ${mHist.items} item(s) · body ${mHist.bodyHeight}px`)
+await shot('app-10-history-mobile')
+await clickSelector('#history-close')
+await sleep(200)
+
 /* ---------- 8. errors ---------- */
 
 const ignored = consoleErrors.filter((e) => !/favicon/.test(e))

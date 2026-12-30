@@ -32,8 +32,8 @@ node reader/server.mjs --port 8081      # 打开 http://localhost:8081/
 cd app
 npm ci
 npm run build            # 产出 dist/（esbuild 打包 + 词典 + 词根 + TTS 引擎，约 72 MB）
-npm run test:api         # 109 项：进程内本地 API
-npm run test:browser     # 70 项：headless Chrome 跑真实 dist/
+npm run test:api         # 110 项：进程内本地 API
+npm run test:browser     # 73 项：headless Chrome 跑真实 dist/
 ```
 
 - **Android**（Windows / macOS / Linux，需要 JDK 21 + Android SDK 37）：`npm run apk` → `app/android/app/build/outputs/apk/debug/app-debug.apk`（约 150 MB）；真机自动化冒烟 `npm run test:device`（需 `adb` 与一台连接线、已安装 App 的 Android 手机，测试前快照并还原手机数据）。
@@ -46,11 +46,11 @@ npm run test:browser     # 70 项：headless Chrome 跑真实 dist/
 | 命令 | 范围 | 项数 |
 | --- | --- | --- |
 | `node reader/test-extract.mjs` | 抓取 / 正文抽取管线：辅助函数、挑战页与登录页识别、微信 / JSON-LD / 容器 / 密度回退、备选 URL 与移动 UA 重试、docsify 路由与侧栏解析（本地夹具，不访问外网） | 77 |
-| `node reader/test-server.mjs` | 桌面服务：抓取、翻译流、懒翻译、词典、词根、TTS、设置、历史、订阅、docsify 目录 | 214 |
-| `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 170 |
-| `npm --prefix app run test:api` | App 进程内本地 API（Node，含订阅与 docsify 目录） | 109 |
-| `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程（含订阅抽屉、目录抽屉） | 70 |
-| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、订阅、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 64 项；非 arm64 设备 61 项） | 64 |
+| `node reader/test-server.mjs` | 桌面服务：抓取、翻译流、懒翻译、词典、词根、TTS、设置、历史、订阅、docsify 目录 | 215 |
+| `node reader/tests/browser-test.mjs` | 桌面版 headless Chrome 全流程 | 176 |
+| `npm --prefix app run test:api` | App 进程内本地 API（Node，含订阅与 docsify 目录） | 110 |
+| `npm --prefix app run test:browser` | App `dist/` headless Chrome 全流程（含订阅抽屉、目录抽屉） | 73 |
+| `npm --prefix app run test:device` | 真机：SQLite、原生网络栈、订阅、WebView 内 TTS、NeuTTS 原生合成（Pixel 8 上 67 项；非 arm64 设备 64 项） | 67 |
 
 各套件会自己起所需端口（9460–9468 等，被占用时自动顺延）；设备测试会重启 App，测试期间不要操作手机。
 

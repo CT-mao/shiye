@@ -24,9 +24,9 @@ app/
 │  ├─ make-icons.mjs     用页面里的品牌图标（index.html 的 .brand-mark）生成 Android 启动图标 / iOS AppIcon
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
 ├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android / iOS 原生语音，见 native/README.md）
-├─ test-local-api.mjs    Node 测试：本地 API（109 项；桌面服务在线时逐字段比对）
-├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（70 项）
-├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（64 项；开测前快照、结束后还原手机数据）
+├─ test-local-api.mjs    Node 测试：本地 API（110 项；桌面服务在线时逐字段比对）
+├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（73 项）
+├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（67 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
 └─ ios/                  cap add ios 生成的工程（App/App/NeuTtsPlugin.swift、Info.plist 与 AppIcon 已备好；SPM 链接由 macOS / CI 上 cap sync 完成）
@@ -156,11 +156,12 @@ zip -qry shiye-unsigned.ipa Payload
 
 - **颜色**：主题用 `light-dark()` 取色（Safari 17.5+ 才有），iOS 16 上这些变量全部无效，页面看起来像没有任何样式。`style.css` 现在先给纯色回退值，再在 `@supports (color: light-dark(#000, #fff))` 里用 `light-dark()`；没有 `light-dark()` 的浏览器由 `@supports not` + `prefers-color-scheme: dark` 与 `[data-theme="dark"]` 切到暗色。
 - **Popover API**（iOS 17+）：音色菜单 `#voice-menu` 在没有它的浏览器里只是一个普通 `div`，之前会一直显示在页面上。现在 `@supports not selector(:popover-open)` 下默认 `display: none`，由 `app.js` 已有的 `.is-open` 回退打开；`app.js` 里 `matches(':popover-open')` 都有 `try/catch`。
+- **底部抽屉高度**：WebKit 16 给 `<dialog>` 的 `height: fit-content` 算高度时，会把里面 `flex: 1`（basis 0）的可滚动面板当成空内容，结果设置 / 历史弹窗只剩头尾两条、内容区高度为 0，点不动。`style.css` 在 `@media (max-width: 620px)` 给 `.vocab-dialog` 定高 `height: 86vh`（原来只有 `max-height`），并把 `.vocab-panel` / `.settings-form` 改成 `flex: 1 1 auto`，桌面与 iPad 的居中弹窗高度也跟着内容走；`test-browser.mjs` 与 `test-device.mjs` 都断言了设置 / 历史 / 生词本 / 分类抽屉的高度与面板高度。
 - **安全区**：iOS App 的 WKWebView 是全屏的（内容顶到状态栏下面），之前顶栏的「设置」按钮与状态栏重叠、点不到。`ios-prepare.mjs` 给 App 的 `public/index.html` 的 viewport 加 `viewport-fit=cover`（`reader/public/index.html` 不动），`app/src/main.js` 在 `<html>` 上加 `plt-ios`，`style.css` 只在 `.plt-ios` 下用 `env(safe-area-inset-*)` 给顶栏、吸顶阅读栏、底部弹层（设置 / 生词本等）、页脚与 toast 留出状态栏 / 刘海 / Home 指示条的位置。Android 由 Capacitor 原生处理 insets，`env()` 在那边会重复计算（实测状态栏 51 px），所以桌面与 Android 的 `--safe-*` 保持 0，布局不变。
 
 > Windows 上 `cap add ios` / `cap sync ios` 会在创建符号链接时失败（`EPERM: operation not permitted, symlink`，需要管理员或开发者模式）；本机生成的 `ios/` 已包含 Info.plist 与 AppIcon，但 SPM 依赖链接要在 macOS 上 `cap sync ios` 或直接由 CI 完成。
 
-CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出 ad-hoc 签名的 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。`ios-prepare.mjs` 调用的 `make-icons.mjs` 会按系统默认安装位置找 Chrome / Chromium（macOS `/Applications/Google Chrome.app`、Windows `Program Files`、Linux PATH），都没有时用环境变量 `CHROME` 指定。自用安装可用巨魔（TrollStore），或用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。2026-12-29 的 CI 构建已验证整条链路通过（run 52457919450，含 `-weak_framework SwiftUICore` 与 ad-hoc 签名；含 NeuTTS 的 run 52465727811、含 iOS 16.6 样式修复的 run 52471249813，含顶栏安全区修复、网页抓取优化与 docsify 支持的 run 52498807178，以及含 RSS 订阅与 docsify 目录的 run 52513389489），工件 `shiye-unsigned-ipa` 约 127 MB（run 52513389489：工件 133,188,168 字节，解压后 IPA 133,733,080 字节，含 NeuTTS 模型与 5 个音色，`cache/verify-ios-neutts.py` ALL PASS）。
+CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild … CODE_SIGNING_ALLOWED=NO`）在 push / 手动触发时先 `npm ci`（根目录的 `webxtract` 与 `app/`）并运行 `node mesm-tts/fetch-web.mjs` 下载 TTS 引擎与音色包，再产出 ad-hoc 签名的 IPA 工件 `shiye-unsigned-ipa`。`macos-latest`（arm64）曾排队 15 分钟无 runner 而被取消，因此改用 Intel 镜像。`ios-prepare.mjs` 调用的 `make-icons.mjs` 会按系统默认安装位置找 Chrome / Chromium（macOS `/Applications/Google Chrome.app`、Windows `Program Files`、Linux PATH），都没有时用环境变量 `CHROME` 指定。自用安装可用巨魔（TrollStore），或用 Sideloadly / AltStore 等以 Apple ID 重签（免费账号 7 天需重签，付费开发者账号一年）。2026-12-29 的 CI 构建已验证整条链路通过（run 52457919450，含 `-weak_framework SwiftUICore` 与 ad-hoc 签名；含 NeuTTS 的 run 52465727811、含 iOS 16.6 样式修复的 run 52471249813，含顶栏安全区修复、网页抓取优化与 docsify 支持的 run 52498807178，以及含 RSS 订阅与 docsify 目录的 run 52513389489、含顶栏仅图标 / iOS 底部抽屉定高 / 停止翻译中止上游请求的 run {{CI_RUN_1}}），工件 `shiye-unsigned-ipa` 约 127 MB（run 52513389489：工件 133,188,168 字节，解压后 IPA 133,733,080 字节，含 NeuTTS 模型与 5 个音色，`cache/verify-ios-neutts.py` ALL PASS；run {{CI_RUN_1}} 见下）。
 
 ## 已知限制
 

@@ -64,12 +64,15 @@ async function generateOllama(model, prompt, { signal, numPredict = 1024, temper
       headers: { 'content-type': 'application/json' },
       json: payload,
       timeoutMs,
+      // Stop translating must cancel the model call too, not only the stream in the page.
+      signal,
     })
   } catch (e) {
     if (signal?.aborted) throw e
     if (e?.name === 'TimeoutError') throw Object.assign(new Error('Ollama 翻译超时'), { code: 'OLLAMA_TIMEOUT' })
     throw ollamaError(e)
   }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   if (r.status === 404) {
     const text = r.text || ''
     throw Object.assign(new Error(`Ollama 里没有模型 ${model}${text ? '（' + text.slice(0, 120) + '）' : ''}`), { code: 'MODEL_MISSING' })
@@ -183,7 +186,7 @@ async function callOpenAi(url, headers, body, signal, timeoutMs) {
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   let r
   try {
-    r = await httpText(url, { method: 'POST', headers, json: body, timeoutMs })
+    r = await httpText(url, { method: 'POST', headers, json: body, timeoutMs, signal })
   } catch (e) {
     if (signal?.aborted) throw e
     if (e?.name === 'TimeoutError') {
@@ -191,6 +194,7 @@ async function callOpenAi(url, headers, body, signal, timeoutMs) {
     }
     throw providerError('OPENAI_DOWN', `无法连接 OpenAI 兼容接口（${url.replace(/\/chat\/completions$/, '')}），请检查 Base URL 与网络`)
   }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError')
   const text = r.text || ''
   const ct = String(r.headers['content-type'] || '').toLowerCase()
   if (r.ok && (ct.includes('text/event-stream') || /^\s*(?:data|event):/.test(text))) {

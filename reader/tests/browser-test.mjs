@@ -1629,6 +1629,46 @@ try {
   const overflow = await evaluate(`document.documentElement.scrollWidth > document.documentElement.clientWidth + 1`)
   ok(!overflow, 'no horizontal overflow on mobile')
 
+  // mobile: the top bar is icon-only for subscriptions and the vocabulary book (no text labels) and fits on one row
+  const topbarInfo = () => evaluate(`(() => {
+    const rect = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } }
+    const text = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('vocab-count'))).map((n) => n.textContent.trim()).join('')
+    const subs = document.getElementById('subs-btn')
+    const vocab = document.getElementById('vocab-btn')
+    const buttons = ['settings-btn', 'subs-btn', 'vocab-btn', 'theme-toggle'].map((id) => ({ id, ...rect(document.getElementById(id)) }))
+    return {
+      subsText: text(subs),
+      vocabText: text(vocab),
+      subsIcons: subs.querySelectorAll('svg').length,
+      vocabIcons: vocab.querySelectorAll('svg').length,
+      subsLabel: subs.getAttribute('aria-label'),
+      vocabLabel: vocab.getAttribute('aria-label'),
+      subsTitle: subs.title,
+      vocabTitle: vocab.title,
+      buttons,
+      sameRow: new Set(buttons.map((b) => b.top)).size === 1,
+      brand: rect(document.getElementById('brand-btn')),
+      actionsRight: Math.round(document.querySelector('.topbar-actions').getBoundingClientRect().right),
+      vw: document.documentElement.clientWidth,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }
+  })()`)
+  const topbarOk = (t) =>
+    t.subsText === '' && t.vocabText === '' && t.subsIcons === 1 && t.vocabIcons === 1 &&
+    t.subsLabel && t.vocabLabel && t.subsTitle && t.vocabTitle &&
+    t.buttons.every((b) => b.width >= 38 && b.height >= 38 && b.left >= 0 && b.right <= t.vw) &&
+    t.sameRow && t.actionsRight <= t.vw && t.brand.right < t.buttons[0].left && !t.overflow
+  const mTop = await topbarInfo()
+  console.log('  mobile topbar:', JSON.stringify(mTop))
+  ok(topbarOk(mTop), 'mobile: subscriptions and vocabulary are icon-only in the top bar, one row, nothing clipped', `${mTop.buttons.map((b) => b.width + 'x' + b.height).join(' ')} · brand ${mTop.brand.width}px`)
+  await shot('06b-hero-mobile-topbar')
+  await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true })
+  await sleep(300)
+  const mTop360 = await topbarInfo()
+  ok(topbarOk(mTop360), 'mobile: the icon-only top bar still fits a 360 px phone', JSON.stringify({ buttons: mTop360.buttons.map((b) => b.width), brand: mTop360.brand.width, vw: mTop360.vw }))
+  await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
+  await sleep(300)
+
   // mobile: the sticky reader bar is one compact row — play and voice share a line
   const mBar = await evaluate(`(() => {
     const bar = document.querySelector('.reader-bar').getBoundingClientRect()
@@ -1689,7 +1729,8 @@ try {
     const tabTops = [...tabs.querySelectorAll('.vocab-tab')].map((t) => Math.round(t.getBoundingClientRect().top))
     return {
       open: d.open,
-      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height),
+      panelHeight: Math.round(document.getElementById('cl-panel-article').getBoundingClientRect().height),
       vw: document.documentElement.clientWidth, vh: window.innerHeight,
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
       dialogOverflow: d.scrollWidth > d.clientWidth + 1,
@@ -1703,6 +1744,7 @@ try {
     'mobile classify dialog fits the screen with tabs on one row',
     `${mCl.groups} groups`,
   )
+  ok(mCl.height >= mCl.vh * 0.75 && mCl.panelHeight >= 200, 'mobile: the classify bottom sheet is tall enough to work in (not collapsed)', `${mCl.height}px tall · panel ${mCl.panelHeight}px`)
   await shot('23-classify-mobile')
   await clickSelector('#cl-tab-library')
   const mLib = await waitFor(`(() => {
@@ -1808,10 +1850,11 @@ try {
   const mVb = await evaluate(`(() => {
     const d = document.getElementById('vocab-dialog')
     const r = d.getBoundingClientRect()
-    return { open: d.open, items: document.querySelectorAll('#vocab-list .vocab-item').length, left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom), vh: window.innerHeight }
+    return { open: d.open, items: document.querySelectorAll('#vocab-list .vocab-item').length, left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom), height: Math.round(r.height), panelHeight: Math.round(document.getElementById('vocab-panel-words').getBoundingClientRect().height), vh: window.innerHeight }
   })()`)
   console.log('  mobile vocab dialog:', JSON.stringify(mVb))
   ok(mVb.open && mVb.items >= 1 && mVb.left >= 0 && mVb.right <= 390.5 && mVb.bottom <= mVb.vh + 0.5, 'mobile vocab dialog fits screen')
+  ok(mVb.height >= mVb.vh * 0.75 && mVb.panelHeight >= 150, 'mobile: the vocabulary bottom sheet is tall enough to work in (not collapsed)', `${mVb.height}px tall · panel ${mVb.panelHeight}px`)
   await shot('12-vocab-mobile')
   await clickSelector('#tab-favorites')
   await sleep(250)
@@ -1838,7 +1881,8 @@ try {
     const r = d.getBoundingClientRect()
     return {
       open: d.open,
-      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height),
+      panelHeight: Math.round(document.getElementById('settings-panel-model').getBoundingClientRect().height),
       vw: document.documentElement.clientWidth, vh: window.innerHeight,
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
       fieldsVisible: !document.getElementById('settings-openai-fields').hidden,
@@ -1846,6 +1890,7 @@ try {
   })()`)
   console.log('  mobile settings dialog:', JSON.stringify(mSet))
   ok(mSet.open && mSet.fieldsVisible && mSet.left >= 0 && mSet.right <= 390.5 && mSet.top >= 0 && mSet.bottom <= mSet.vh + 0.5 && !mSet.overflow, 'mobile settings dialog fits the screen with OpenAI fields')
+  ok(mSet.height >= mSet.vh * 0.75 && mSet.panelHeight >= 200, 'mobile: the settings bottom sheet is tall enough to work in (not collapsed)', `${mSet.height}px tall · panel ${mSet.panelHeight}px`)
   await shot('18-settings-mobile')
   await clickSelector('#settings-close')
   await sleep(250)
@@ -1862,7 +1907,8 @@ try {
     return {
       items: items.length,
       current: items[0].classList.contains('is-current'),
-      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height),
+      panelHeight: Math.round(document.getElementById('history-panel').getBoundingClientRect().height),
       vw: document.documentElement.clientWidth, vh: window.innerHeight,
       overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
     }
@@ -1873,6 +1919,7 @@ try {
     'mobile: reading history dialog fits the screen',
     `${mHist?.items} item(s)`,
   )
+  ok(mHist && mHist.height >= mHist.vh * 0.6 && mHist.panelHeight >= 120, 'mobile: the history bottom sheet is tall enough to work in (not collapsed)', `${mHist?.height}px tall · panel ${mHist?.panelHeight}px`)
   await shot('25-history-mobile')
   if (OWN_SERVER) {
     await clickSelector('#history-clear')

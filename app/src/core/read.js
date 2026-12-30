@@ -197,6 +197,8 @@ export async function startRead(body, { signal } = {}) {
           batchSize: items.length,
           maxChars: 1600,
           onLine: (i, text) => {
+            // Stopped while the model was answering: keep nothing from this batch.
+            if (signal?.aborted) return
             if (firstOpen && i === 0) {
               titleEn = text
               send({ type: 'title', en: text })

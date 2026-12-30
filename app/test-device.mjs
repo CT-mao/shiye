@@ -278,6 +278,20 @@ await shot('01-hero')
 
 await clickSelector('#settings-btn')
 await waitFor(`document.getElementById('settings-dialog')?.open`, 5000)
+await sleep(300)
+// bottom sheet must be tall enough to use (WebKit 16 collapsed a fit-content dialog holding a scroll panel)
+const sSheet = await evaluate(`(() => {
+  const d = document.getElementById('settings-dialog')
+  const r = d.getBoundingClientRect()
+  const p = document.getElementById('settings-panel-model')
+  return { height: Math.round(r.height), vh: window.innerHeight, panelHeight: Math.round(p.getBoundingClientRect().height), bottom: Math.round(r.bottom), overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1 }
+})()`)
+console.log('  settings sheet:', JSON.stringify(sSheet))
+ok(
+  sSheet.height >= sSheet.vh * 0.75 && sSheet.bottom <= sSheet.vh + 0.5 && sSheet.panelHeight >= 200 && !sSheet.overflow,
+  'settings bottom sheet is tall enough to work in (not collapsed)',
+  `${sSheet.height}px of ${sSheet.vh}px · panel ${sSheet.panelHeight}px`,
+)
 const sUrl = await waitFor(`(() => { const v = document.getElementById('settings-ollama-url')?.value; return v ? v : null })()`, 8000)
 ok(sUrl === 'http://127.0.0.1:11434', 'settings dialog shows the Ollama address', sUrl)
 await evaluate(`(() => { const i = document.getElementById('settings-ollama-url'); i.value = '127.0.0.1:11434'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
@@ -369,6 +383,9 @@ const hOpen = await waitFor(`(() => {
     countLabel: document.getElementById('history-count').innerText,
     clearDisabled: document.getElementById('history-clear').disabled,
     fits: r.left >= -0.5 && r.right <= document.documentElement.clientWidth + 0.5 && r.bottom <= window.innerHeight + 0.5,
+    height: Math.round(r.height),
+    vh: window.innerHeight,
+    panelHeight: Math.round(document.getElementById('history-panel').getBoundingClientRect().height),
     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
   }
 })()`, 8000)
@@ -377,6 +394,32 @@ ok(
   hOpen && hOpen.count >= 1 && hOpen.title === '手机应用测试文章：本地阅读流程' && hOpen.current && hOpen.countLabel === `${hOpen.count} 篇` && !hOpen.clearDisabled && hOpen.fits && !hOpen.overflow,
   'brand button opens the reading history with the current article first',
   `${hOpen?.count} item(s) · ${hOpen?.meta}`,
+)
+ok(
+  hOpen && hOpen.height >= hOpen.vh * 0.6 && hOpen.panelHeight >= 120,
+  'history bottom sheet is tall enough to work in (not collapsed)',
+  `${hOpen?.height}px of ${hOpen?.vh}px · panel ${hOpen?.panelHeight}px`,
+)
+const topIcons = await evaluate(`(() => {
+  const text = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('vocab-count'))).map((n) => n.textContent.trim()).join('')
+  const subs = document.getElementById('subs-btn')
+  const vocab = document.getElementById('vocab-btn')
+  const r = (el) => el.getBoundingClientRect()
+  const ids = ['settings-btn', 'subs-btn', 'vocab-btn', 'theme-toggle']
+  return {
+    subsText: text(subs), vocabText: text(vocab), vocabIcons: vocab.querySelectorAll('svg').length,
+    sameRow: new Set(ids.map((id) => Math.round(r(document.getElementById(id)).top))).size === 1,
+    widths: ids.map((id) => Math.round(r(document.getElementById(id)).width)),
+    actionsRight: Math.round(r(document.querySelector('.topbar-actions')).right),
+    vw: document.documentElement.clientWidth,
+  }
+})()`)
+console.log('  top bar:', JSON.stringify(topIcons))
+ok(
+  topIcons.subsText === '' && topIcons.vocabText === '' && topIcons.vocabIcons === 1 && topIcons.sameRow &&
+    topIcons.widths.every((w) => w >= 38) && topIcons.actionsRight <= topIcons.vw,
+  'top bar: subscriptions and vocabulary are icon-only, one row, nothing clipped',
+  `${topIcons.widths.join('x')} · right ${topIcons.actionsRight}/${topIcons.vw}`,
 )
 await shot('03b-history')
 await clickSelector('#history-close')
