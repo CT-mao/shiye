@@ -1,4 +1,4 @@
-# 拾页 Shiyé · 手机 App（Android / iOS）
+﻿# 拾页 Shiyé · 手机 App（Android / iOS）
 
 把网页版「拾页」（`../reader`）装进手机：输入链接 → 抓取正文 → 翻成英文（**每次只翻 10 行，滚动到已翻部分末尾时自动续翻下一批**，可随时停止并从断点继续）→ 逐行中英对照 → 朗读英文 → 查词 / 例句 / 生词本 / 收藏 → 词根词缀分类学习。**仅自用**，不追求上架、签名与公证。左上角书页图标 / 「拾页 Shiyé」打开阅读历史；设置里分「模型设置」「学习难度」两个标签页。顶栏「订阅」打开 RSS / Atom 订阅（与桌面版同一套前端和逻辑，数据存 SQLite `settings` 表的 `subscriptions` 键）；读 docsify 文档站时标题栏多一个「目录」按钮，按站点 `_sidebar.md` 列出章节。
 
@@ -25,8 +25,8 @@ app/
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
 ├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android / iOS 原生语音，见 native/README.md）
 ├─ test-local-api.mjs    Node 测试：本地 API（110 项；桌面服务在线时逐字段比对）
-├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（73 项）
-├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（67 项；开测前快照、结束后还原手机数据）
+├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（76 项）
+├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（69 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
 └─ ios/                  cap add ios 生成的工程（App/App/NeuTtsPlugin.swift、Info.plist 与 AppIcon 已备好；SPM 链接由 macOS / CI 上 cap sync 完成）
@@ -156,6 +156,8 @@ zip -qry shiye-unsigned.ipa Payload
 
 - **颜色**：主题用 `light-dark()` 取色（Safari 17.5+ 才有），iOS 16 上这些变量全部无效，页面看起来像没有任何样式。`style.css` 现在先给纯色回退值，再在 `@supports (color: light-dark(#000, #fff))` 里用 `light-dark()`；没有 `light-dark()` 的浏览器由 `@supports not` + `prefers-color-scheme: dark` 与 `[data-theme="dark"]` 切到暗色。
 - **Popover API**（iOS 17+）：音色菜单 `#voice-menu` 在没有它的浏览器里只是一个普通 `div`，之前会一直显示在页面上。现在 `@supports not selector(:popover-open)` 下默认 `display: none`，由 `app.js` 已有的 `.is-open` 回退打开；`app.js` 里 `matches(':popover-open')` 都有 `try/catch`。
+- **单词卡（查词）**：单词卡是 `<dialog popover="auto">`，没有 Popover API 的 iOS 16 走 `.is-open` class 回退。回退的 `display: flex` 原来和 `:popover-open` 写在同一个选择器列表里（`.word-pop:popover-open, .word-pop.is-open`）——WebKit 16 不认识 `:popover-open`，整条列表被丢弃，所以点击 / 长按单词卡片永远不显示（`showWordCard()` 的 `.is-open` 回退本身有，样式却没了）。现在 `.word-pop.is-open` 单独成条规则，`@supports not selector(:popover-open)` 里默认 `display: none`。触屏上（`@media (hover: none)`）英文正文加 `-webkit-touch-callout: none; -webkit-user-select: none; user-select: none`，长按不会先弹出系统选词菜单 / 触发 `pointercancel` 打断 420 ms 的长按计时；桌面仍可拖选复制。`browser-test.mjs` 删掉 `HTMLElement.prototype.showPopover` 后验证点按与长按都能打开、× 能关闭，并有静态检查保证 `style.css` 里没有把 `:popover-open` 和回退选择器混在一个列表里的规则。
+- **设置里的 legend 竖排**：`.provider-fieldset` / `.openai-fields` 原来是 `display: grid`；WebKit 16 把 grid fieldset 里的 `<legend>` 当成收缩到内容最小宽度的网格项，中文「模型来源」「单词学习水平」被压成一字一行（竖排）。现在 fieldset 是普通 block，子项间距改由 `margin-top: 0.7rem` 提供；测试断言 legend 高 ≤ 32 px（单行）、fieldset `display: block`。
 - **底部抽屉高度**：WebKit 16 给 `<dialog>` 的 `height: fit-content` 算高度时，会把里面 `flex: 1`（basis 0）的可滚动面板当成空内容，结果设置 / 历史弹窗只剩头尾两条、内容区高度为 0，点不动。`style.css` 在 `@media (max-width: 620px)` 给 `.vocab-dialog` 定高 `height: 86vh`（原来只有 `max-height`），并把 `.vocab-panel` / `.settings-form` 改成 `flex: 1 1 auto`，桌面与 iPad 的居中弹窗高度也跟着内容走；`test-browser.mjs` 与 `test-device.mjs` 都断言了设置 / 历史 / 生词本 / 分类抽屉的高度与面板高度。
 - **安全区**：iOS App 的 WKWebView 是全屏的（内容顶到状态栏下面），之前顶栏的「设置」按钮与状态栏重叠、点不到。`ios-prepare.mjs` 给 App 的 `public/index.html` 的 viewport 加 `viewport-fit=cover`（`reader/public/index.html` 不动），`app/src/main.js` 在 `<html>` 上加 `plt-ios`，`style.css` 只在 `.plt-ios` 下用 `env(safe-area-inset-*)` 给顶栏、吸顶阅读栏、底部弹层（设置 / 生词本等）、页脚与 toast 留出状态栏 / 刘海 / Home 指示条的位置。Android 由 Capacitor 原生处理 insets，`env()` 在那边会重复计算（实测状态栏 51 px），所以桌面与 Android 的 `--safe-*` 保持 0，布局不变。
 

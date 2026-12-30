@@ -504,6 +504,32 @@ if (w1) {
   await clickAt(vw - 12, 300)
   await sleep(300)
   ok(!(await evaluate(`document.getElementById('word-pop').matches(':popover-open')`)), 'clicking a blank area of the page closes the word card')
+
+  // iOS 16 (WebKit 16.6) has no Popover API: the card must open through the .is-open fallback.
+  await evaluate(`(() => { window.__showPopover = HTMLElement.prototype.showPopover; delete HTMLElement.prototype.showPopover })()`)
+  const pos2 = await pickWord(w1.line)
+  await clickAt(pos2.x, pos2.y)
+  const fCard = await waitFor(`(() => {
+    const p = document.getElementById('word-pop')
+    if (!p.classList.contains('is-open')) return null
+    const cs = getComputedStyle(p)
+    const r = p.getBoundingClientRect()
+    const m = document.getElementById('wp-meaning').innerText.trim()
+    if (cs.display !== 'flex' || r.width < 100 || r.height < 40 || !m || m.includes('查询中')) return null
+    return { word: document.getElementById('wp-word').innerText, display: cs.display, left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), vw: document.documentElement.clientWidth, vh: window.innerHeight }
+  })()`, 15000)
+  console.log('  no-popover word card:', JSON.stringify(fCard))
+  ok(
+    fCard && fCard.word.toLowerCase() === pos2.word.toLowerCase() && fCard.left >= 0 && fCard.right <= fCard.vw + 0.5 && fCard.top >= 0 && fCard.bottom <= fCard.vh + 0.5,
+    'word card opens without the Popover API (iOS 16 fallback): display flex, inside the viewport',
+    `${fCard?.display} ${fCard?.left},${fCard?.top}–${fCard?.right},${fCard?.bottom}`,
+  )
+  // (the card is position: fixed and repositioned on scroll, so click the × directly instead of scrolling to it)
+  await evaluate(`document.getElementById('wp-close').click()`)
+  await sleep(250)
+  const fClosed = await evaluate(`(() => { const p = document.getElementById('word-pop'); return { cls: p.classList.contains('is-open'), display: getComputedStyle(p).display } })()`)
+  ok(!fClosed.cls && fClosed.display === 'none', 'the fallback word card closes with ×', JSON.stringify(fClosed))
+  await evaluate(`(() => { if (window.__showPopover) HTMLElement.prototype.showPopover = window.__showPopover; delete window.__showPopover })()`)
 }
 
 /* ---------- 5. vocabulary dialog ---------- */
@@ -769,6 +795,25 @@ const mSet = await evaluate(`(() => {
 })()`)
 console.log('  phone settings sheet:', JSON.stringify(mSet))
 ok(mSet.height >= mSet.vh * 0.75 && mSet.top >= 0 && mSet.bottom <= mSet.vh + 0.5 && mSet.bodyHeight >= 200, 'phone: the settings bottom sheet is tall enough to work in (not collapsed)', `${mSet.height}px tall · body ${mSet.bodyHeight}px · scrollable ${mSet.scrollable}`)
+const legendInfo = `[...document.querySelectorAll('#settings-dialog fieldset')].filter((fs) => !fs.closest('[hidden]')).map((fs) => {
+  const lg = fs.querySelector('legend')
+  const r = lg.getBoundingClientRect()
+  return { text: lg.innerText.trim(), width: Math.round(r.width), height: Math.round(r.height), fsDisplay: getComputedStyle(fs).display }
+})`
+const lgModel = await evaluate(`(() => (${legendInfo}))()`)
+await clickSelector('#settings-tab-level')
+await sleep(300)
+const lgLevel = await evaluate(`(() => (${legendInfo}))()`)
+await clickSelector('#settings-tab-model')
+await sleep(250)
+const lgAll = [...lgModel, ...lgLevel]
+console.log('  phone settings legends:', JSON.stringify(lgAll))
+ok(
+  lgAll.length >= 3 && lgAll.some((l) => l.text === '模型来源') && lgAll.some((l) => l.text === '单词学习水平') &&
+    lgAll.every((l) => l.fsDisplay === 'block' && l.height <= 32 && l.width >= 40),
+  'phone: settings fieldset legends stay on one line (no grid fieldset)',
+  lgAll.map((l) => `${l.text} ${l.width}×${l.height}`).join(' · '),
+)
 await shot('app-09-settings-mobile')
 await clickSelector('#settings-close')
 await sleep(250)

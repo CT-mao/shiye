@@ -292,6 +292,18 @@ ok(
   'settings bottom sheet is tall enough to work in (not collapsed)',
   `${sSheet.height}px of ${sSheet.vh}px · panel ${sSheet.panelHeight}px`,
 )
+const legendInfo = `[...document.querySelectorAll('#settings-dialog fieldset')].filter((fs) => !fs.closest('[hidden]')).map((fs) => {
+  const lg = fs.querySelector('legend')
+  const r = lg.getBoundingClientRect()
+  return { text: lg.innerText.trim(), width: Math.round(r.width), height: Math.round(r.height), fsDisplay: getComputedStyle(fs).display }
+})`
+const lgModel = await evaluate(`(() => (${legendInfo}))()`)
+console.log('  settings legends (model tab):', JSON.stringify(lgModel))
+ok(
+  lgModel.length >= 2 && lgModel.some((l) => l.text === '模型来源') && lgModel.every((l) => l.fsDisplay === 'block' && l.height <= 32 && l.width >= 40),
+  'settings fieldset legends stay on one line (no grid fieldset)',
+  lgModel.map((l) => `${l.text} ${l.width}×${l.height}`).join(' · '),
+)
 const sUrl = await waitFor(`(() => { const v = document.getElementById('settings-ollama-url')?.value; return v ? v : null })()`, 8000)
 ok(sUrl === 'http://127.0.0.1:11434', 'settings dialog shows the Ollama address', sUrl)
 await evaluate(`(() => { const i = document.getElementById('settings-ollama-url'); i.value = '127.0.0.1:11434'; i.dispatchEvent(new Event('input', { bubbles: true })) })()`)
@@ -341,6 +353,13 @@ await waitFor(`document.getElementById('settings-dialog')?.open`, 5000)
 await clickSelector('#settings-tab-level')
 const lvRe = await waitFor(`(() => { const p = document.getElementById('settings-panel-level'); return p.hidden ? null : p.querySelector('input[name="level"]:checked')?.value })()`, 8000)
 ok(lvRe === 'junior', 'reopened settings show the saved learning level', lvRe || '')
+const lgLevel = await evaluate(`(() => (${legendInfo}))()`)
+console.log('  settings legends (level tab):', JSON.stringify(lgLevel))
+ok(
+  lgLevel.length >= 1 && lgLevel.some((l) => l.text === '单词学习水平') && lgLevel.every((l) => l.fsDisplay === 'block' && l.height <= 32 && l.width >= 40),
+  'learning-level legend stays on one line (no grid fieldset)',
+  lgLevel.map((l) => `${l.text} ${l.width}×${l.height}`).join(' · '),
+)
 await evaluate(`(() => { const r = document.querySelector('#settings-panel-level input[value="off"]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })) })()`)
 await clickSelector('#settings-save')
 const lvOff = await waitFor(`(async () => { const j = await (await fetch('/api/settings')).json(); return j.level === 'off' && !document.getElementById('settings-dialog').open ? j.level : null })()`, 12000)

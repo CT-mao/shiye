@@ -10,7 +10,7 @@
 // dark mode, mobile layout, screenshots, console errors.
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -1843,6 +1843,69 @@ try {
     JSON.stringify(mBlank),
   )
 
+  // iOS 16 (WebKit 16.6) has no Popover API: the card must open through the .is-open fallback, which
+  // needs its own display rule (WebKit drops a selector list containing :popover-open as a whole).
+  await evaluate(`(() => { window.__showPopover = HTMLElement.prototype.showPopover; delete HTMLElement.prototype.showPopover })()`)
+  const fw = await evaluate(`(() => {
+    const p = document.querySelectorAll('#lines .line .line-en')[1]
+    const node = [...p.childNodes].find((n) => n.nodeType === 3 && /[A-Za-z]{6,}/.test(n.textContent))
+    const m = /[A-Za-z]{6,}/.exec(node.textContent)
+    const r = document.createRange()
+    r.setStart(node, m.index)
+    r.setEnd(node, m.index + m[0].length)
+    const b = r.getBoundingClientRect()
+    window.scrollTo({ top: Math.max(0, window.scrollY + b.top - 320), behavior: 'instant' })
+    const b2 = r.getBoundingClientRect()
+    return { word: m[0], x: b2.left + b2.width / 2, y: b2.top + b2.height / 2 }
+  })()`)
+  await clickAt(fw.x, fw.y)
+  const fCard = await waitFor(`(() => {
+    const p = document.getElementById('word-pop')
+    if (!p.classList.contains('is-open')) return null
+    const cs = getComputedStyle(p)
+    const r = p.getBoundingClientRect()
+    const m = document.getElementById('wp-meaning').innerText.trim()
+    if (cs.display !== 'flex' || r.width < 100 || r.height < 40 || !m || m.includes('查询中')) return null
+    return { word: document.getElementById('wp-word').innerText, display: cs.display, left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), vw: document.documentElement.clientWidth, vh: window.innerHeight }
+  })()`, 15000)
+  console.log('  no-popover word card:', JSON.stringify(fCard))
+  ok(
+    fCard && fCard.word.toLowerCase() === fw.word.toLowerCase() && fCard.left >= 0 && fCard.right <= fCard.vw + 0.5 && fCard.top >= 0 && fCard.bottom <= fCard.vh + 0.5,
+    'word card opens without the Popover API (iOS 16 fallback): display flex, inside the viewport',
+    `${fCard?.display} ${fCard?.left},${fCard?.top}–${fCard?.right},${fCard?.bottom}`,
+  )
+  await shot('11b-word-card-mobile-nopopover')
+  await clickSelector('#wp-close')
+  await sleep(250)
+  const fClosed = await evaluate(`(() => { const p = document.getElementById('word-pop'); return { cls: p.classList.contains('is-open'), display: getComputedStyle(p).display } })()`)
+  ok(!fClosed.cls && fClosed.display === 'none', 'word card closes through the fallback (× hides it)', JSON.stringify(fClosed))
+  const fp = await evaluate(`(() => {
+    const p = document.querySelectorAll('#lines .line .line-en')[2]
+    const node = [...p.childNodes].find((n) => n.nodeType === 3 && /[A-Za-z]{6,}/.test(n.textContent))
+    const m = /[A-Za-z]{6,}/.exec(node.textContent)
+    const r = document.createRange()
+    r.setStart(node, m.index)
+    r.setEnd(node, m.index + m[0].length)
+    const b = r.getBoundingClientRect()
+    window.scrollTo({ top: Math.max(0, window.scrollY + b.top - window.innerHeight / 2), behavior: 'instant' })
+    const b2 = r.getBoundingClientRect()
+    p.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 11, clientX: b2.left + b2.width / 2, clientY: b2.top + b2.height / 2 }))
+    return m[0]
+  })()`)
+  await sleep(700)
+  const fLong = await waitFor(`(() => {
+    const p = document.getElementById('word-pop')
+    if (!p.classList.contains('is-open')) return null
+    const m = document.getElementById('wp-meaning').innerText.trim()
+    if (!m || m.includes('查询中')) return null
+    return { word: document.getElementById('wp-word').innerText, display: getComputedStyle(p).display }
+  })()`, 15000)
+  ok(fLong && fLong.word.toLowerCase() === fp.toLowerCase() && fLong.display === 'flex', 'long press opens the word card through the fallback', `${fp} → ${JSON.stringify(fLong)}`)
+  await evaluate(`document.querySelectorAll('#lines .line .line-en')[2].dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch', pointerId: 11 }))`)
+  await evaluate(`document.getElementById('wp-close').click()`)
+  await sleep(200)
+  await evaluate(`(() => { if (window.__showPopover) HTMLElement.prototype.showPopover = window.__showPopover; delete window.__showPopover })()`)
+
   await evaluate(`window.scrollTo({ top: 0, behavior: 'instant' })`)
   await sleep(300)
   await clickSelector('#vocab-btn')
@@ -1891,6 +1954,27 @@ try {
   console.log('  mobile settings dialog:', JSON.stringify(mSet))
   ok(mSet.open && mSet.fieldsVisible && mSet.left >= 0 && mSet.right <= 390.5 && mSet.top >= 0 && mSet.bottom <= mSet.vh + 0.5 && !mSet.overflow, 'mobile settings dialog fits the screen with OpenAI fields')
   ok(mSet.height >= mSet.vh * 0.75 && mSet.panelHeight >= 200, 'mobile: the settings bottom sheet is tall enough to work in (not collapsed)', `${mSet.height}px tall · panel ${mSet.panelHeight}px`)
+  // iOS 16 (WebKit 16.6) renders a <legend> inside a grid fieldset as a shrink-to-fit item, so "模型来源"
+  // and "单词学习水平" wrapped to one character per line; the fieldsets are plain blocks now.
+  const legendInfo = `[...document.querySelectorAll('#settings-dialog fieldset')].filter((fs) => !fs.closest('[hidden]')).map((fs) => {
+    const lg = fs.querySelector('legend')
+    const r = lg.getBoundingClientRect()
+    return { text: lg.innerText.trim(), width: Math.round(r.width), height: Math.round(r.height), fsDisplay: getComputedStyle(fs).display }
+  })`
+  const lgModel = await evaluate(`(() => (${legendInfo}))()`)
+  await clickSelector('#settings-tab-level')
+  await sleep(300)
+  const lgLevel = await evaluate(`(() => (${legendInfo}))()`)
+  await clickSelector('#settings-tab-model')
+  await sleep(250)
+  const lgAll = [...lgModel, ...lgLevel]
+  console.log('  settings legends:', JSON.stringify(lgAll))
+  ok(
+    lgAll.length >= 3 && lgAll.some((l) => l.text === '模型来源') && lgAll.some((l) => l.text === '单词学习水平') &&
+      lgAll.every((l) => l.fsDisplay === 'block' && l.height <= 32 && l.width >= 40),
+    'mobile: settings fieldset legends stay on one line (no grid fieldset)',
+    lgAll.map((l) => `${l.text} ${l.width}×${l.height}`).join(' · '),
+  )
   await shot('18-settings-mobile')
   await clickSelector('#settings-close')
   await sleep(250)
@@ -1957,6 +2041,19 @@ try {
   if ((await evaluate(`document.documentElement.dataset.theme`)) === 'dark') await clickSelector('#theme-toggle')
   await sleep(300)
   await shot('08-doc-english')
+
+  // ---- stylesheet guards for iOS 16 (WebKit 16.6) ----
+  const css = await readFile(fileURLToPath(new URL('../public/style.css', import.meta.url)), 'utf8')
+  const mixed = []
+  for (const m of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{/g)) {
+    const sel = m[1].trim()
+    if (sel.startsWith('@') || !sel.includes(':popover-open')) continue
+    if (sel.split(',').some((p) => !p.trim().includes(':popover-open'))) mixed.push(sel)
+  }
+  ok(mixed.length === 0, 'style.css: no selector list mixes :popover-open with a fallback (WebKit 16 drops the whole rule)', mixed.join(' | '))
+  ok(/\.word-pop\.is-open\s*\{[^}]*display:\s*flex/.test(css), 'style.css: the word card has its own class-based display rule')
+  ok(/@supports not selector\(:popover-open\)\s*\{[^}]*\.word-pop\s*\{[^}]*display:\s*none/.test(css), 'style.css: the word card is hidden by default without the Popover API')
+  ok(/@media \(hover: none\)\s*\{[\s\S]{0,400}\.line-en[\s\S]{0,400}-webkit-touch-callout:\s*none/.test(css), 'style.css: touch long press on English text suppresses the OS selection callout')
 
   ok(consoleErrors.length === 0, 'no console errors', consoleErrors.join(' | ').slice(0, 300))
 } catch (e) {

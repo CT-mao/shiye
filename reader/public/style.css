@@ -841,7 +841,8 @@ progress::-moz-progress-bar {
 /* Browsers without the Popover API (iOS 16 / Safari < 17): the menu is a plain div there, so it has to be hidden
    until app.js opens it with .is-open — otherwise it sits on the page from the start. */
 @supports not selector(:popover-open) {
-  .voice-menu { display: none; }
+  .voice-menu,
+  .word-pop { display: none; }
 }
 
 /* Wide screens: a two-column voice cabinet, so the ten built-in voices fit without scrolling. */
@@ -1283,10 +1284,28 @@ progress::-moz-progress-bar {
   overscroll-behavior: contain;
 }
 
-.word-pop:popover-open,
+/* The class-based fallback for browsers without the Popover API (iOS 16 / Safari < 17) MUST be its own
+   rule: a selector list that contains :popover-open is invalid as a whole there, so the card never showed. */
 .word-pop.is-open {
   display: flex;
   flex-direction: column;
+}
+
+.word-pop:popover-open {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Touch: a long press opens the word card, so the OS must not start its own text selection / callout.
+   (Desktop keeps drag-select for copying; app.js ignores a selection when the click opens the card.) */
+@media (hover: none) {
+  .line-en,
+  .doc-title-en,
+  .line-zh[lang="en"] {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 /* The head (word, speak, close) stays put; only the body scrolls, so the × is always reachable. */
@@ -2883,14 +2902,21 @@ dialog:modal { overscroll-behavior: contain; }
   align-content: start;
 }
 
+/* Plain block, not grid: WebKit (iOS 16) lays a <legend> inside a grid fieldset out as a shrink-to-fit
+   item, so a CJK legend collapses to one character per line ("模型来源" / "单词学习水平" read vertically).
+   The spacing between the fieldset's children comes from margins instead of a grid gap. */
 .provider-fieldset,
 .openai-fields {
   margin: 0;
   padding: 0;
   border: 0;
   min-inline-size: 0;
-  display: grid;
-  gap: 0.7rem;
+  display: block;
+}
+
+.provider-fieldset > :not(legend),
+.openai-fields > :not(legend) {
+  margin-top: 0.7rem;
 }
 
 .provider-fieldset legend,
