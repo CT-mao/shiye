@@ -263,6 +263,7 @@ node reader/server.mjs --port 8081
 - **查词**：`view` 的 `load` 事件拿到每章 iframe 的 `doc`，`attachBookWordLookup(doc)` 在 iframe 文档上监听 `click` 与 420 ms 长按，用 `caretRangeFromPoint` / `caretPositionFromPoint` 取词（跳过链接 `a[href]` 与非折叠选区，触屏长按后抑制紧随的 click），再取所在块级元素的上下文（≤360 字）调 `openWordCard(hit, { textContent })`。`openWordCard` 用 `hit.node.ownerDocument.createRange()` 建 Range（兼容主文档与 iframe 文档），`positionWordCard` 用 `wordAnchorRect()` 给 iframe 内 Range 的矩形加上 `frameElement.getBoundingClientRect()` 偏移，所以卡片定位和主页面一样准。高亮按 Range 所属文档的 `CSS.highlights` 设置（iOS 16.6 等不支持 Custom Highlight API 的浏览器自动跳过）。翻页 `relocate` 时关闭单词卡。
 - **安全**：`stripBookScripts` 去掉 `<script>`、所有 `on*` 属性、`javascript:` 协议的 `href`/`src` 与 `<iframe>/<object>/<embed>`；`attachBookSanitizer` 在 `load` 事件里把 `detail.allow` 设为 `false` 拒绝 `isScript`，并在 `data` 事件里对 HTML / XML 内容再清洗一遍。测试夹具里章节内的 `<script>` 与 `<p onclick>` 都不会执行或保留。
 - **与网页阅读切换**：开始读文章（`startRead`）前先关闭阅读视图；进入阅读视图（`leaveDocForBook`）会停掉朗读 / 翻译、关闭单词卡 / 分类 / 目录弹窗并隐藏文章与首页；删除正在读的书会先关闭视图。`←` / `→` 方向键在没有弹窗打开、焦点不在输入框时翻页。
+- **iOS 16.6 兼容**：`epub.js` 解析 OPF 元数据时调用 `Object.groupBy` / `Map.groupBy`（Safari 17.4+ 才有），iOS 16.6 WebKit 上导入会报 `undefined is not a function (near '...Object.groupBy...')`。`books.js` 在顶部（动态加载 foliate 之前）安装符合规范的降级实现（`Object.groupBy` 返回 null 原型对象、可枚举可写可配置，`Map.groupBy` 用 SameValueZero 键，支持任意可迭代对象与索引参数），原生方法存在时不覆盖。App 浏览器测试在 `Page.addScriptToEvaluateOnNewDocument` 里删掉这两个原生方法后跑完整套件（含 EPUB 导入 / 渲染 / 查词），桌面浏览器测试也有独立的降级断言。
 
 ## 实测（本机，i7 级 CPU，无 GPU）
 
@@ -288,7 +289,7 @@ node reader/server.mjs --port 8081
 ```powershell
 node reader/test-extract.mjs         # 抓取 / 正文抽取管线：辅助函数、挑战页 / 登录页 / 已删除页识别、微信 cgiDataNew 解码、JSON-LD、容器与密度回退、备选 URL 与移动 UA 重试、docsify 路由与 `_sidebar.md` 解析（本地夹具 + 桩 fetch，不访问外网）（77 项）
 node reader/test-server.mjs          # 服务端：配置、静态资源、NDJSON 流、分批懒翻译、缓存、TTS、离线词典、查词/例句/生词本/收藏例句、阅读历史、订阅（RSS / Atom 发现、解析、刷新、已读）、docsify 目录、词根词缀库/查词/分类、模型设置、学习难度、OpenAI 兼容 mock（含关闭思考探测/流式 SSE、中途停止会中止上游请求）、错误码（215 项）
-node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含分批懒翻译与滚动续翻、停止/继续、朗读自动续翻、朗读跳过没有英文文本的行（不提示不暂停）、音色自定义菜单、离线词典词卡、设置弹窗的两个标签页与学习难度、词汇分类学习四个标签页、阅读历史弹窗、移动端单行朗读栏与音色菜单、顶栏订阅/生词本仅图标且 360 px 不溢出、各底部抽屉高度不被压扁、无 Popover API 的单词卡回退（点按 / 长按 / × 关闭）、设置 legend 单行、iOS 16 样式静态守卫、单词卡固定 × / 点空白关闭、控件无系统点按高亮、电子书（导入 EPUB、foliate-js 渲染、脚本与 `onclick` 清洗、主题实时切换、书页点词查离线词典与定位、目录、翻页 / 滑块 / 方向键、进度保存与恢复、删除，以及 390 px 手机布局））+ 截图到 reader/out/screens/（209 项）
+node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含分批懒翻译与滚动续翻、停止/继续、朗读自动续翻、朗读跳过没有英文文本的行（不提示不暂停）、音色自定义菜单、离线词典词卡、设置弹窗的两个标签页与学习难度、词汇分类学习四个标签页、阅读历史弹窗、移动端单行朗读栏与音色菜单、顶栏订阅/生词本仅图标且 360 px 不溢出、各底部抽屉高度不被压扁、无 Popover API 的单词卡回退（点按 / 长按 / × 关闭）、设置 legend 单行、iOS 16 样式静态守卫、单词卡固定 × / 点空白关闭、控件无系统点按高亮、电子书（导入 EPUB、foliate-js 渲染、脚本与 `onclick` 清洗、主题实时切换、书页点词查离线词典与定位、目录、翻页 / 滑块 / 方向键、进度保存与恢复、删除，以及 390 px 手机布局））+ 截图到 reader/out/screens/（210 项）
 ```
 
 `test-extract.mjs` 在 9468 端口起一个只读夹具服务，用 `fetchArticle()` 走完每种页面类型（正常文章、短文章、短笔记、公众号、JSON-LD、密度回退、容器、各类拦截页、404、非网页），再通过替换 `globalThis.fetch` 验证知乎 / B 站备选链接、移动 UA 重试、全部失败时的错误码与调用方中止。

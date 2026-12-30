@@ -1620,6 +1620,32 @@ try {
   )
 
   // ---- e-books: import an EPUB into the local shelf, read it with foliate-js, look up a word ----
+  // Simulate iOS 16.6 WebKit (no Object.groupBy / Map.groupBy): loading books.js must install
+  // the fallbacks foliate-js's epub.js needs while parsing package metadata.
+  const groupByFallback = await evaluate(`(async () => {
+    delete Object.groupBy
+    delete Map.groupBy
+    try {
+      await import('/books.js?fallback-test=' + Date.now())
+      const g = Object.groupBy(['a', 'bb', 'cc', 'ddd'], (s) => s.length)
+      const m = Map.groupBy([1, 2, 3, 4], (n) => (n % 2 ? 'odd' : 'even'))
+      return {
+        og: typeof Object.groupBy, mg: typeof Map.groupBy, proto: Object.getPrototypeOf(g) === null,
+        even: g[2], odd: g[1], mOdd: m.get('odd'), mEven: m.get('even'),
+      }
+    } catch (e) {
+      return { error: String(e) }
+    }
+  })()`)
+  console.log('  groupBy fallback:', JSON.stringify(groupByFallback))
+  ok(
+    groupByFallback.og === 'function' && groupByFallback.mg === 'function' && groupByFallback.proto &&
+      groupByFallback.even?.join() === 'bb,cc' && groupByFallback.odd?.join() === 'a' &&
+      groupByFallback.mOdd?.join() === '1,3' && groupByFallback.mEven?.join() === '2,4',
+    'books: Object.groupBy / Map.groupBy fallbacks are installed when WebKit lacks them (iOS 16.6)',
+    JSON.stringify(groupByFallback),
+  )
+
   await clickSelector('#books-btn')
   const shelfOpen = await waitFor(`(() => {
     const d = document.getElementById('books-dialog')

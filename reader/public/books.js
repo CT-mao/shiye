@@ -2,6 +2,42 @@
 // Books live in IndexedDB (a small metadata store + a file store), so the desktop page and the
 // Capacitor WebView share one implementation without a server round-trip.
 // Rendering uses the vendored foliate-js (MIT, see vendor/foliate-js/LICENSE).
+
+// iOS 16 WebKit (Safari < 17.4) has no Object.groupBy / Map.groupBy, but foliate-js's
+// epub.js calls them while reading package metadata (OPF). Install spec-shaped fallbacks
+// before the dynamic import of view.js so importing an EPUB works on iOS 16.6 too.
+if (typeof Object.groupBy !== 'function') {
+  Object.groupBy = function groupBy(items, callback) {
+    if (items == null) throw new TypeError('Object.groupBy called on null or undefined')
+    if (typeof callback !== 'function') throw new TypeError('callback is not a function')
+    const out = Object.create(null)
+    const list = typeof items[Symbol.iterator] === 'function' ? items : Array.from(items)
+    let index = 0
+    for (const item of list) {
+      const key = callback(item, index++)
+      const prop = typeof key === 'symbol' ? key : String(key)
+      if (Object.prototype.hasOwnProperty.call(out, prop)) out[prop].push(item)
+      else Object.defineProperty(out, prop, { value: [item], writable: true, enumerable: true, configurable: true })
+    }
+    return out
+  }
+}
+if (typeof Map.groupBy !== 'function') {
+  Map.groupBy = function groupBy(items, callback) {
+    if (items == null) throw new TypeError('Map.groupBy called on null or undefined')
+    if (typeof callback !== 'function') throw new TypeError('callback is not a function')
+    const out = new Map()
+    const list = typeof items[Symbol.iterator] === 'function' ? items : Array.from(items)
+    let index = 0
+    for (const item of list) {
+      const key = callback(item, index++)
+      if (out.has(key)) out.get(key).push(item)
+      else out.set(key, [item])
+    }
+    return out
+  }
+}
+
 const DB_NAME = 'shiye-books'
 const DB_VERSION = 1
 const META = 'meta'

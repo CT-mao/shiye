@@ -25,7 +25,7 @@ app/
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
 ├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android / iOS 原生语音，见 native/README.md）
 ├─ test-local-api.mjs    Node 测试：本地 API（110 项；桌面服务在线时逐字段比对）
-├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（89 项）
+├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（90 项）
 ├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（83 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
@@ -46,7 +46,7 @@ cd app
 npm install          # 已装好可跳过
 npm run build        # 产出 dist/（约 0.3 s）
 npm run test:api     # 110 项
-npm run test:browser # 89 项（需 Ollama 在线；否则会跳过相关用例）
+npm run test:browser # 90 项（需 Ollama 在线；否则会跳过相关用例）
 ```
 
 抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别 + docsify 目录），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；订阅的解析 / 发现 / 合并逻辑同样共用 `../reader/lib/feed-core.js`（feedsmith 打进 `dist/app.bundle.js`，不新增运行时依赖），只有存储换成 SQLite 的 `settings` 表。电子书复用 `../reader/public/books.js`，`build.mjs` 把 `../reader/public/vendor/foliate-js/` 原样复制到 `dist/vendor/foliate-js/`（`FOLIATE_VIEW = "/vendor/foliate-js/view.js"` 保持为外部动态导入，不打进 `app.bundle.js`），书库与书籍文件存在 WebView 的 IndexedDB `shiye-books`，不走本地 API 与 SQLite；测试夹具 `../reader/tests/epub-fixture.mjs` 两边共用。夹具测试在根目录 `node reader/test-extract.mjs`（77 项）。
@@ -89,7 +89,7 @@ npm run test:device                           # 可选：-- --serial=<设备序�
 
 脚本会先清空手机上的生词本与收藏来保证断言稳定，所以**开测前先快照**这些数据（生词本、收藏、学习难度、Ollama 地址、历史条数、订阅数），结束时原样写回并删掉所有测试文章（`http://127.0.0.1:9467/…`）的历史记录与测试订阅源；测试运行期间不要操作手机（按 HOME / 点屏幕会打断断言）。
 
-已验证：Pixel 8（Android 14，WebView 158）69 项全部通过（含 NeuTTS：Amelia 首次加载 0.7 s + 合成 3.2 s 语音 0.26 s，Wei 合成 3.1 s 语音 0.31 s）；新增电子书段 14 项后共 83 项，APK 已重建并安装，待设备重新连接后复测；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测（模拟器没有 arm64 NeuTTS 库，NeuTTS 三项跳过，音色为 10 个）。
+已验证：Pixel 8（Android 14，WebView 158）83 项全部通过（含 NeuTTS：Amelia 首次加载 0.7 s + 合成 3.2 s 语音 0.26 s，Wei 合成 3.1 s 语音 0.31 s；电子书 14 项：书架底部抽屉 702/816 px、EPUB 导入 IndexedDB、bundled foliate-js 渲染、点词词卡、目录跳章、翻页、进度保存与重开恢复、只删测试书、数据已还原）；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测（模拟器没有 arm64 NeuTTS 库，NeuTTS 三项跳过，音色为 10 个）。
 
 ### 模拟器
 

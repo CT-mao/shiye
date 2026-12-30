@@ -235,6 +235,11 @@ const api = (method, path, body) =>
     return { status: r.status, j: data }
   })()`)
 
+// Simulate iOS 16.6 WebKit (no Object.groupBy / Map.groupBy): the bundle must install the
+// fallbacks before foliate-js loads, so the whole e-book flow below exercises them.
+await send('Page.addScriptToEvaluateOnNewDocument', {
+  source: 'delete Object.groupBy; delete Map.groupBy;',
+})
 await send('Page.enable')
 await send('Runtime.enable')
 await send('Page.navigate', { url: APP_BASE + '/' })
@@ -247,6 +252,23 @@ ok(!!booted && /就绪|OpenAI 兼容/.test(booted), 'app boots: config loaded, e
 ok(await evaluate(`String(window.fetch.name) === 'patchedFetch'`), 'fetch is bridged to the local API')
 ok(await evaluate(`['#submit-btn', '#settings-btn', '#brand-btn', '#theme-toggle', '#model', '#url'].every((s) => { const el = document.querySelector(s); return el && getComputedStyle(el).webkitTapHighlightColor === 'rgba(0, 0, 0, 0)' })`), 'controls draw no WebView tap highlight (transparent)')
 ok((await evaluate(`!document.getElementById('voice') && document.querySelectorAll('#voice-menu [role="option"]').length`)) === 10, 'voice picker: 10 voices in the custom menu (no native select)')
+const groupByFallback = await evaluate(`(() => {
+  const g = Object.groupBy(['a', 'bb', 'cc', 'ddd'], (s) => s.length)
+  const m = Map.groupBy([1, 2, 3, 4], (n) => (n % 2 ? 'odd' : 'even'))
+  return {
+    og: typeof Object.groupBy, mg: typeof Map.groupBy,
+    proto: Object.getPrototypeOf(g) === null,
+    even: g[2], odd: g[1], mOdd: m.get('odd'), mEven: m.get('even'),
+  }
+})()`)
+console.log('  groupBy fallback:', JSON.stringify(groupByFallback))
+ok(
+  groupByFallback.og === 'function' && groupByFallback.mg === 'function' && groupByFallback.proto &&
+    groupByFallback.even?.join() === 'bb,cc' && groupByFallback.odd?.join() === 'a' &&
+    groupByFallback.mOdd?.join() === '1,3' && groupByFallback.mEven?.join() === '2,4',
+  'Object.groupBy / Map.groupBy fallbacks are installed when WebKit lacks them (iOS 16.6)',
+  JSON.stringify(groupByFallback),
+)
 
 const cfg = (await api('GET', '/api/config')).j
 ok(cfg.voices.length === 10 && cfg.features.dictionary === true && cfg.features.roots === true, 'bridge /api/config: 10 voices, dictionary + roots on', `${cfg.provider} · ${cfg.defaultModel}`)
