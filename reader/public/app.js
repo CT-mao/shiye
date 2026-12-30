@@ -1,4 +1,6 @@
 // 拾页 Shiyé — reader front end (vanilla ES module).
+import { listBooks, addBook, getBookBuffer, updateBook, deleteBook, loadFoliate, attachBookSanitizer } from './books.js'
+
 const $ = (id) => document.getElementById(id)
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
@@ -34,6 +36,34 @@ const el = {
   subsEmpty: $('subs-empty'),
   subsCountText: $('subs-count-text'),
   subsRefresh: $('subs-refresh'),
+  booksBtn: $('books-btn'),
+  booksDialog: $('books-dialog'),
+  booksClose: $('books-close'),
+  booksFile: $('books-file'),
+  booksImport: $('books-import'),
+  booksStatus: $('books-status'),
+  booksList: $('books-list'),
+  booksEmpty: $('books-empty'),
+  booksCountText: $('books-count-text'),
+  booksPanel: $('books-panel'),
+  bookView: $('view-book'),
+  bookBack: $('book-back'),
+  bookTocBtn: $('book-toc-btn'),
+  bookTocCount: $('book-toc-count'),
+  bookSource: $('book-source'),
+  bookTitle: $('book-title'),
+  bookMeta: $('book-meta'),
+  bookPrev: $('book-prev'),
+  bookNext: $('book-next'),
+  bookProgress: $('book-progress'),
+  bookPercent: $('book-percent'),
+  bookStage: $('book-stage'),
+  bookLoading: $('book-loading'),
+  bookTocDialog: $('book-toc-dialog'),
+  bookTocClose: $('book-toc-close'),
+  bookTocList: $('book-toc-list'),
+  bookTocSub: $('book-toc-sub'),
+  bookTocEmpty: $('book-toc-empty'),
   docTitle: $('doc-title'),
   docTitleEn: $('doc-title-en'),
   docSource: $('doc-source'),
@@ -182,6 +212,9 @@ const state = {
   historyConfirm: false,
   nav: [],
   subs: [],
+  books: [],
+  book: null,
+  bookToc: [],
   playingEx: '',
   word: null,
   wordToken: 0,
@@ -240,10 +273,12 @@ bindClassify()
 bindHistory()
 bindNav()
 bindSubs()
+bindBooks()
 loadSubsBadge()
 loadConfig()
 loadVocab()
 loadFavorites()
+maybeOpenBookFromQuery()
 
 const preset = new URLSearchParams(location.search).get('url')
 if (preset) {
@@ -1046,6 +1081,7 @@ async function streamRead(body, signal, lazy) {
 }
 
 async function startRead(rawUrl) {
+  if (state.book) await closeBookView({ toShelf: false })
   hideError()
   stopPlayback(false)
   clearAudioUrls()
@@ -1539,6 +1575,10 @@ function wordRangeAt(x, y) {
       offset = p.offset
     }
   }
+  return wordFromNode(node, offset)
+}
+
+function wordFromNode(node, offset) {
   if (!node || node.nodeType !== Node.TEXT_NODE) return null
   const text = node.textContent || ''
   if (!text) return null
@@ -1568,15 +1608,24 @@ function clientWord(raw) {
   return { display, key: display.toLowerCase() }
 }
 
+let wordHighlightWin = null
+
 function setWordHighlight(range) {
+  clearWordHighlight()
   try {
-    if (typeof CSS === 'undefined' || !CSS.highlights || typeof Highlight === 'undefined') return
-    CSS.highlights.delete('word-lookup')
-    CSS.highlights.set('word-lookup', new Highlight(range))
+    const doc = range.startContainer?.ownerDocument || document
+    const win = doc.defaultView || window
+    if (!win.CSS?.highlights || typeof win.Highlight === 'undefined') return
+    win.CSS.highlights.set('word-lookup', new win.Highlight(range))
+    wordHighlightWin = win
   } catch {}
 }
 
 function clearWordHighlight() {
+  try {
+    if (wordHighlightWin?.CSS?.highlights) wordHighlightWin.CSS.highlights.delete('word-lookup')
+  } catch {}
+  wordHighlightWin = null
   try {
     if (typeof CSS !== 'undefined' && CSS.highlights) CSS.highlights.delete('word-lookup')
   } catch {}
@@ -1666,7 +1715,7 @@ function isWordCardOpen() {
 async function openWordCard(hit, host) {
   const w = clientWord(hit.word)
   if (!w) return
-  const range = new Range()
+  const range = (hit.node.ownerDocument || document).createRange()
   range.setStart(hit.node, hit.start)
   range.setEnd(hit.node, hit.end)
   setWordHighlight(range)
@@ -1792,7 +1841,7 @@ function positionWordCard() {
   const w = state.word
   if (!w) return
   const pop = el.wordPop
-  const rect = w.anchor.getBoundingClientRect()
+  const rect = wordAnchorRect(w.anchor)
   const vw = document.documentElement.clientWidth
   const vh = window.innerHeight
   const gap = 8
@@ -1810,6 +1859,24 @@ function positionWordCard() {
   top = Math.max(gap, Math.min(top, vh - ph - gap))
   pop.style.left = Math.round(left) + 'px'
   pop.style.top = Math.round(top) + 'px'
+}
+
+// A Range inside an e-book lives in foliate's content iframe; its client rects are relative to that
+// iframe, so add the iframe's offset to place the word card (position: fixed) in the top document.
+function wordAnchorRect(anchor) {
+  const r = anchor.getBoundingClientRect()
+  const doc = anchor.startContainer?.ownerDocument
+  const frame = doc?.defaultView?.frameElement
+  if (!frame || frame === window.frameElement) return r
+  const fr = frame.getBoundingClientRect()
+  return {
+    left: r.left + fr.left,
+    right: r.right + fr.left,
+    top: r.top + fr.top,
+    bottom: r.bottom + fr.top,
+    width: r.width,
+    height: r.height,
+  }
 }
 
 const EX_PLAY_SVG =
@@ -4136,6 +4203,11 @@ function setupTheme() {
     const dark = isDark()
     el.themeToggle.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式')
     el.themeToggle.setAttribute('aria-pressed', String(dark))
+    if (state.book?.view?.renderer?.setStyles) {
+      try {
+        state.book.view.renderer.setStyles(bookCss())
+      } catch {}
+    }
   }
   el.themeToggle.addEventListener('click', () => {
     const next = isDark() ? 'light' : 'dark'
@@ -4147,4 +4219,641 @@ function setupTheme() {
   })
   media.addEventListener('change', update)
   update()
+}
+
+/* ---------- e-books (foliate-js + IndexedDB) ---------- */
+
+const BOOK_FORMATS = ['epub', 'mobi', 'azw', 'azw3', 'fb2', 'fbz', 'cbz']
+const BOOK_DOCS = new WeakSet()
+let bookToken = 0
+let bookSaveTimer = null
+
+function bookExt(name) {
+  const raw = String(name || '')
+  if (/\.fb2\.zip$/i.test(raw)) return 'fbz'
+  const m = /\.([a-z0-9]+)$/i.exec(raw)
+  return m ? m[1].toLowerCase() : ''
+}
+
+function bookMime(ext) {
+  switch (ext) {
+    case 'epub':
+      return 'application/epub+zip'
+    case 'mobi':
+      return 'application/x-mobipocket-ebook'
+    case 'azw':
+    case 'azw3':
+      return 'application/vnd.amazon.ebook'
+    case 'fb2':
+      return 'application/x-fictionbook+xml'
+    case 'fbz':
+      return 'application/x-zip-compressed-fb2'
+    case 'cbz':
+      return 'application/vnd.comicbook+zip'
+    default:
+      return 'application/octet-stream'
+  }
+}
+
+function formatBookSize(bytes) {
+  const n = Number(bytes) || 0
+  if (!n) return ''
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`
+  return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+function formatBookTitle(value, fallback) {
+  if (typeof value === 'string' && value.trim()) return value.trim()
+  if (value && typeof value === 'object') {
+    const keys = Object.keys(value)
+    if (keys.length && String(value[keys[0]] || '').trim()) return String(value[keys[0]]).trim()
+  }
+  return fallback
+}
+
+function formatBookAuthor(author) {
+  const one = (a) => {
+    if (!a) return ''
+    if (typeof a === 'string') return a.trim()
+    if (typeof a === 'object') return String(a.name || a.text || Object.values(a)[0] || '').trim()
+    return ''
+  }
+  if (Array.isArray(author)) return author.map(one).filter(Boolean).join('、')
+  return one(author)
+}
+
+function bookLabel(meta) {
+  return meta?.title || meta?.name || '未命名电子书'
+}
+
+function bookMetaLine(meta) {
+  const parts = []
+  if (meta.author) parts.push(meta.author)
+  if (meta.format) parts.push(String(meta.format).toUpperCase())
+  if (meta.size) parts.push(formatBookSize(meta.size))
+  return parts.join(' · ')
+}
+
+function bindBooks() {
+  el.booksBtn.addEventListener('click', openBooks)
+  el.booksClose.addEventListener('click', () => el.booksDialog.close())
+  el.booksImport.addEventListener('click', () => el.booksFile.click())
+  el.booksFile.addEventListener('change', onBooksFileChange)
+  el.booksList.addEventListener('click', onBooksListClick)
+  bindLightDismiss(el.booksDialog)
+
+  el.bookBack.addEventListener('click', () => closeBookView({ toShelf: true }))
+  el.bookTocBtn.addEventListener('click', openBookToc)
+  el.bookTocClose.addEventListener('click', () => el.bookTocDialog.close())
+  el.bookTocList.addEventListener('click', onBookTocClick)
+  bindLightDismiss(el.bookTocDialog)
+  el.bookPrev.addEventListener('click', () => state.book?.view?.goLeft?.())
+  el.bookNext.addEventListener('click', () => state.book?.view?.goRight?.())
+  el.bookProgress.addEventListener('input', () => {
+    el.bookPercent.textContent = Math.round(Number(el.bookProgress.value) * 100) + '%'
+  })
+  el.bookProgress.addEventListener('change', () => {
+    const v = Math.max(0, Math.min(1, Number(el.bookProgress.value) || 0))
+    state.book?.view?.goToFraction?.(v).catch(() => {})
+  })
+  document.addEventListener('keydown', (e) => {
+    if (el.bookView.hidden || state.book?.opening) return
+    if (e.target?.closest?.('input, textarea, select')) return
+    if (document.querySelector('dialog[open]')) return
+    if (e.key === 'ArrowLeft') {
+      e.preventDefault()
+      state.book?.view?.goLeft?.()
+    } else if (e.key === 'ArrowRight') {
+      e.preventDefault()
+      state.book?.view?.goRight?.()
+    }
+  })
+
+  // drag & drop a book file onto the shelf panel
+  el.booksPanel.addEventListener('dragover', (e) => {
+    e.preventDefault()
+    el.booksPanel.classList.add('is-drop')
+  })
+  el.booksPanel.addEventListener('dragleave', () => el.booksPanel.classList.remove('is-drop'))
+  el.booksPanel.addEventListener('drop', (e) => {
+    e.preventDefault()
+    el.booksPanel.classList.remove('is-drop')
+    const files = [...(e.dataTransfer?.files || [])]
+    if (files.length) importBookFiles(files)
+  })
+}
+
+function booksStatus(text, isError = false) {
+  el.booksStatus.textContent = text || ''
+  el.booksStatus.hidden = !text
+  el.booksStatus.classList.toggle('is-error', Boolean(isError))
+}
+
+async function openBooks() {
+  closeWordCard()
+  if (!el.booksDialog.open) el.booksDialog.showModal()
+  booksStatus('')
+  el.booksList.replaceChildren()
+  el.booksEmpty.hidden = false
+  el.booksEmpty.textContent = '正在读取书架…'
+  el.booksCountText.textContent = ''
+  try {
+    state.books = await listBooks()
+  } catch {
+    state.books = []
+    el.booksEmpty.textContent = '无法读取本地书架'
+  }
+  if (el.booksDialog.open) renderBooks()
+}
+
+function renderBooks() {
+  const books = state.books
+  el.booksList.replaceChildren(...books.map(bookItem))
+  el.booksEmpty.hidden = books.length > 0
+  if (!books.length) el.booksEmpty.textContent = '还没有电子书。点「导入电子书」选择本机文件。'
+  el.booksCountText.textContent = books.length ? `${books.length} 本` : ''
+}
+
+function bookItem(meta) {
+  const li = document.createElement('li')
+  li.className = 'history-item book-item'
+  li.dataset.book = meta.id
+
+  const row = document.createElement('div')
+  row.className = 'history-row'
+
+  const open = document.createElement('button')
+  open.type = 'button'
+  open.className = 'history-open'
+  open.dataset.bookOpen = meta.id
+
+  const title = document.createElement('strong')
+  title.className = 'history-item-title'
+  title.textContent = bookLabel(meta)
+  const info = document.createElement('span')
+  info.className = 'history-item-meta'
+  const pct = Math.round((Number(meta.progress?.fraction) || 0) * 100)
+  info.textContent = [bookMetaLine(meta), pct > 0 ? `已读 ${pct}%` : '', meta.progress?.label || '']
+    .filter(Boolean)
+    .join(' · ')
+  open.append(title, info)
+
+  const remove = document.createElement('button')
+  remove.type = 'button'
+  remove.className = 'wp-icon history-remove'
+  remove.dataset.bookRemove = meta.id
+  remove.setAttribute('aria-label', `删除电子书：${bookLabel(meta)}`)
+  remove.title = '删除这本电子书'
+  remove.innerHTML = TRASH_SVG
+
+  row.append(open, remove)
+  li.append(row)
+  return li
+}
+
+function onBooksListClick(e) {
+  const removeBtn = e.target.closest?.('[data-book-remove]')
+  if (removeBtn) {
+    removeBook(removeBtn.dataset.bookRemove)
+    return
+  }
+  const openBtn = e.target.closest?.('[data-book-open]')
+  if (!openBtn) return
+  openBook(openBtn.dataset.bookOpen)
+}
+
+async function onBooksFileChange() {
+  const files = [...(el.booksFile.files || [])]
+  el.booksFile.value = ''
+  if (files.length) await importBookFiles(files)
+}
+
+async function importBookFiles(files) {
+  let added = 0
+  let failed = ''
+  for (const file of files) {
+    const ext = bookExt(file.name)
+    if (!BOOK_FORMATS.includes(ext)) {
+      failed = `不支持的文件类型：${file.name}（支持 EPUB / MOBI / AZW3 / FB2 / CBZ）`
+      continue
+    }
+    booksStatus(`正在导入 ${file.name}…`)
+    try {
+      const buffer = await file.arrayBuffer()
+      const { makeBook } = await loadFoliate()
+      const probe = new File([buffer], file.name, { type: file.type || bookMime(ext) })
+      const book = await makeBook(probe)
+      const fallback = file.name.replace(/\.[^.]+$/, '') || '未命名电子书'
+      const meta = {
+        id: 'b-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
+        name: file.name,
+        title: formatBookTitle(book.metadata?.title, fallback),
+        author: formatBookAuthor(book.metadata?.author),
+        format: ext,
+        size: buffer.byteLength,
+        addedAt: Date.now(),
+        lastOpenedAt: 0,
+        progress: null,
+        sections: book.sections?.length || 0,
+      }
+      await addBook(meta, buffer)
+      added++
+    } catch (e) {
+      failed = `无法导入 ${file.name}：${e?.message || '文件格式不受支持'}`
+    }
+  }
+  if (added) {
+    try {
+      state.books = await listBooks()
+    } catch {
+      state.books = []
+    }
+    if (el.booksDialog.open) renderBooks()
+    announce(`已导入 ${added} 本电子书`)
+  }
+  if (failed) booksStatus(failed, true)
+  else if (added) booksStatus(`已导入 ${added} 本电子书`)
+}
+
+async function removeBook(id) {
+  try {
+    if (state.book?.id === id) await closeBookView({ toShelf: false })
+    await deleteBook(id)
+    state.books = state.books.filter((b) => b.id !== id)
+    if (el.booksDialog.open) renderBooks()
+    announce('已删除电子书')
+  } catch (e) {
+    booksStatus(e.message || '删除失败', true)
+  }
+}
+
+function bookCss() {
+  const dark = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === 'dark'
+    : matchMedia('(prefers-color-scheme: dark)').matches
+  const cs = getComputedStyle(document.body)
+  const bg = cs.backgroundColor || (dark ? 'rgb(18 17 16)' : 'rgb(244 238 227)')
+  const ink = cs.color || (dark ? 'rgb(236 228 215)' : 'rgb(36 31 25)')
+  const link = dark ? '#f08a63' : '#b0472b'
+  return `
+    @namespace epub "http://www.idpf.org/2007/ops";
+    html { color-scheme: ${dark ? 'dark' : 'light'}; background: ${bg} !important; color: ${ink} !important; }
+    body { background: ${bg} !important; color: ${ink} !important; }
+    p, li, blockquote, dd { line-height: 1.7; }
+    img, svg, video { max-width: 100%; height: auto; }
+    pre { white-space: pre-wrap !important; }
+    a:link { color: ${link}; }
+    @media (hover: none) {
+      body { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    }
+  `
+}
+
+function flattenToc(items, depth = 0, out = []) {
+  for (const item of items || []) {
+    if (item && (item.href || item.label)) out.push({ item, depth })
+    if (item?.subitems?.length) flattenToc(item.subitems, depth + 1, out)
+  }
+  return out
+}
+
+function countTocItems(toc) {
+  return flattenToc(toc).length
+}
+
+function leaveDocForBook() {
+  closeWordCard()
+  if (el.classifyDialog.open) el.classifyDialog.close()
+  if (el.navDialog.open) el.navDialog.close()
+  resetClassify()
+  state.readAbort?.abort()
+  state.readAbort = null
+  resetTranslate()
+  state.cached = false
+  state.reading = false
+  stopPlayback(false)
+  clearAudioUrls()
+  setBusy(false)
+  el.stopRead.hidden = true
+  el.doc.hidden = true
+  el.hero.hidden = true
+  el.input.readOnly = false
+  el.input.value = ''
+  hideError()
+}
+
+function showBookView() {
+  el.hero.hidden = true
+  el.doc.hidden = true
+  el.bookView.hidden = false
+  window.scrollTo({ top: 0, behavior: 'instant' })
+}
+
+async function openBook(id) {
+  if (el.booksDialog.open) el.booksDialog.close()
+  closeWordCard()
+  let meta = state.books.find((b) => b.id === id)
+  if (!meta) {
+    try {
+      meta = (await listBooks()).find((b) => b.id === id)
+    } catch {}
+  }
+  if (!meta) {
+    toast('找不到这本电子书')
+    return
+  }
+  if (state.book) await closeBookView({ toShelf: false })
+  leaveDocForBook()
+
+  const token = ++bookToken
+  const view = document.createElement('foliate-view')
+  view.id = 'book-view'
+  view.setAttribute('aria-label', '电子书正文')
+  view.addEventListener('load', (e) => {
+    const doc = e.detail?.doc
+    if (doc) attachBookWordLookup(doc)
+  })
+  view.addEventListener('relocate', onBookRelocate)
+  el.bookStage.append(view)
+
+  state.book = {
+    id,
+    meta,
+    view,
+    opening: true,
+    tocItem: null,
+    cfi: meta.progress?.cfi || '',
+    lastFraction: Number(meta.progress?.fraction) || 0,
+  }
+  el.bookTitle.textContent = bookLabel(meta)
+  el.bookMeta.textContent = bookMetaLine(meta)
+  el.bookSource.textContent = meta.name || ''
+  el.bookTocBtn.hidden = true
+  el.bookTocCount.textContent = ''
+  el.bookPrev.disabled = true
+  el.bookNext.disabled = true
+  el.bookProgress.value = String(state.book.lastFraction)
+  el.bookPercent.textContent = Math.round(state.book.lastFraction * 100) + '%'
+  el.bookLoading.hidden = false
+  el.bookLoading.textContent = '正在打开…'
+  showBookView()
+  document.title = `${bookLabel(meta)} · 拾页`
+  try {
+    history.replaceState(null, '', '?book=' + encodeURIComponent(id))
+  } catch {}
+
+  try {
+    const buffer = await getBookBuffer(id)
+    if (!buffer) throw new Error('找不到电子书文件')
+    const { makeBook } = await loadFoliate()
+    if (token !== bookToken || !state.book) return
+    el.bookLoading.textContent = '正在排版…'
+    const file = new File([buffer], meta.name || 'book.epub', { type: bookMime(meta.format) })
+    await view.open(file)
+    if (token !== bookToken || !state.book) return
+    attachBookSanitizer(view.book)
+    try {
+      view.renderer?.setStyles?.(bookCss())
+    } catch {}
+    const book = view.book
+    const title = formatBookTitle(book?.metadata?.title, bookLabel(meta))
+    const author = formatBookAuthor(book?.metadata?.author) || meta.author || ''
+    state.book.meta = { ...meta, title, author }
+    el.bookTitle.textContent = title
+    el.bookMeta.textContent = bookMetaLine({ ...meta, author })
+    const toc = Array.isArray(book?.toc) ? book.toc : []
+    state.bookToc = toc
+    el.bookTocBtn.hidden = toc.length === 0
+    el.bookTocCount.textContent = toc.length ? String(countTocItems(toc)) : ''
+
+    const saved = meta.progress?.cfi || (Number(meta.progress?.fraction) > 0 ? { fraction: Number(meta.progress.fraction) } : null)
+    let inited = false
+    if (saved) {
+      try {
+        await view.init({ lastLocation: saved })
+        inited = true
+      } catch {}
+    }
+    if (!inited) {
+      try {
+        await view.init({ showTextStart: true })
+      } catch {}
+    }
+    if (token !== bookToken || !state.book) return
+    state.book.opening = false
+    el.bookLoading.hidden = true
+    el.bookPrev.disabled = false
+    el.bookNext.disabled = false
+    el.bookTitle.focus({ preventScroll: true })
+    if (title !== meta.title || author !== meta.author) {
+      updateBook(id, { title, author }).catch(() => {})
+      const item = state.books.find((b) => b.id === id)
+      if (item) {
+        item.title = title
+        item.author = author
+      }
+    }
+    updateBook(id, { lastOpenedAt: Date.now() }).catch(() => {})
+  } catch (e) {
+    if (token !== bookToken) return
+    try {
+      view.close?.()
+    } catch {}
+    view.remove()
+    state.book = null
+    el.bookLoading.hidden = false
+    el.bookLoading.textContent = `无法打开这本电子书：${e?.message || '文件格式不受支持'}`
+    toast('无法打开这本电子书')
+  }
+}
+
+function onBookRelocate(e) {
+  const b = state.book
+  if (!b || !e.detail) return
+  const pct = Math.max(0, Math.min(1, Number(e.detail.fraction) || 0))
+  b.lastFraction = pct
+  b.cfi = e.detail.cfi || ''
+  b.tocItem = e.detail.tocItem || null
+  if (state.word) closeWordCard()
+  el.bookProgress.value = String(pct)
+  el.bookPercent.textContent = Math.round(pct * 100) + '%'
+  scheduleBookSave()
+}
+
+function scheduleBookSave() {
+  clearTimeout(bookSaveTimer)
+  bookSaveTimer = setTimeout(() => {
+    saveBookProgress().catch(() => {})
+  }, 500)
+}
+
+async function saveBookProgress() {
+  const b = state.book
+  if (!b || b.opening || !b.view?.book) return
+  const progress = {
+    cfi: b.cfi || '',
+    fraction: b.lastFraction || 0,
+    label: b.tocItem?.label || '',
+    at: Date.now(),
+  }
+  b.meta = { ...b.meta, progress, lastOpenedAt: Date.now() }
+  const item = state.books.find((x) => x.id === b.id)
+  if (item) {
+    item.progress = progress
+    item.lastOpenedAt = Date.now()
+  }
+  await updateBook(b.id, { progress, lastOpenedAt: Date.now() })
+}
+
+async function closeBookView({ toShelf = false } = {}) {
+  const b = state.book
+  bookToken++
+  clearTimeout(bookSaveTimer)
+  if (b && !b.opening) {
+    try {
+      await saveBookProgress()
+    } catch {}
+  }
+  closeWordCard()
+  if (el.bookTocDialog.open) el.bookTocDialog.close()
+  if (b?.view) {
+    try {
+      b.view.close?.()
+    } catch {}
+    b.view.remove?.()
+  }
+  state.book = null
+  state.bookToc = []
+  el.bookView.hidden = true
+  el.doc.hidden = true
+  el.hero.hidden = false
+  document.title = '拾页 Shiyé · 把链接读成双语有声文档'
+  try {
+    history.replaceState(null, '', location.pathname)
+  } catch {}
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  if (toShelf) openBooks()
+}
+
+function openBookToc() {
+  const b = state.book
+  if (!b || !state.bookToc.length) return
+  closeWordCard()
+  el.bookTocSub.textContent = `${bookLabel(b.meta)} · ${countTocItems(state.bookToc)} 章`
+  el.bookTocList.replaceChildren(
+    ...flattenToc(state.bookToc).map(({ item, depth }) => {
+      const li = document.createElement('li')
+      li.className = 'nav-item'
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'nav-open'
+      btn.dataset.bookToc = item.href || item.label || ''
+      btn.style.setProperty('--nav-depth', String(Math.min(3, depth)))
+      btn.textContent = item.label || item.href || ''
+      if (b.tocItem && (item.id === b.tocItem.id || (item.href && item.href === b.tocItem.href))) {
+        btn.classList.add('is-current')
+        btn.setAttribute('aria-current', 'page')
+      }
+      li.append(btn)
+      return li
+    }),
+  )
+  el.bookTocEmpty.hidden = state.bookToc.length > 0
+  if (!el.bookTocDialog.open) el.bookTocDialog.showModal()
+  el.bookTocList.querySelector('.is-current')?.scrollIntoView({ block: 'center' })
+}
+
+function onBookTocClick(e) {
+  const btn = e.target.closest?.('[data-book-toc]')
+  if (!btn || !state.book?.view) return
+  const target = btn.dataset.bookToc
+  el.bookTocDialog.close()
+  state.book.view.goTo(target).catch(() => {})
+}
+
+function wordRangeAtInDoc(doc, x, y) {
+  let node = null
+  let offset = 0
+  if (doc.caretRangeFromPoint) {
+    const r = doc.caretRangeFromPoint(x, y)
+    if (r) {
+      node = r.startContainer
+      offset = r.startOffset
+    }
+  } else if (doc.caretPositionFromPoint) {
+    const p = doc.caretPositionFromPoint(x, y)
+    if (p) {
+      node = p.offsetNode
+      offset = p.offset
+    }
+  }
+  return wordFromNode(node, offset)
+}
+
+function attachBookWordLookup(doc) {
+  if (!doc || BOOK_DOCS.has(doc)) return
+  BOOK_DOCS.add(doc)
+  const press = { timer: null, start: null }
+  const cancel = () => {
+    clearTimeout(press.timer)
+    press.timer = null
+    press.start = null
+  }
+  doc.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'touch' && e.pointerType !== 'pen') return
+    if (!wordRangeAtInDoc(doc, e.clientX, e.clientY)) return
+    press.start = { x: e.clientX, y: e.clientY }
+    clearTimeout(press.timer)
+    press.timer = setTimeout(() => {
+      press.timer = null
+      suppressClickUntil = Date.now() + 800
+      if (!press.start) return
+      const hit = wordRangeAtInDoc(doc, press.start.x, press.start.y)
+      if (hit) openBookWord(hit)
+    }, 420)
+  })
+  doc.addEventListener('pointermove', (e) => {
+    if (!press.timer || !press.start) return
+    if (Math.abs(e.clientX - press.start.x) > 10 || Math.abs(e.clientY - press.start.y) > 10) cancel()
+  })
+  doc.addEventListener('pointerup', cancel)
+  doc.addEventListener('pointercancel', cancel)
+  doc.addEventListener('contextmenu', (e) => {
+    if (matchMedia('(hover: none)').matches && wordRangeAtInDoc(doc, e.clientX, e.clientY)) e.preventDefault()
+  })
+  doc.addEventListener('click', (e) => {
+    if (e.target?.closest?.('a[href]')) return
+    if (Date.now() < suppressClickUntil) return
+    const sel = doc.getSelection?.()
+    if (sel && !sel.isCollapsed && String(sel).trim().length > 1) return
+    const hit = wordRangeAtInDoc(doc, e.clientX, e.clientY)
+    if (!hit) {
+      if (state.word) closeWordCard()
+      return
+    }
+    openBookWord(hit)
+  })
+}
+
+function openBookWord(hit) {
+  const block =
+    hit.node.parentElement?.closest?.('p, li, h1, h2, h3, h4, h5, h6, td, th, blockquote, dd, dt, figcaption, pre, div') ||
+    hit.node.parentElement
+  const full = (block?.textContent || hit.node.textContent || '').replace(/\s+/g, ' ').trim()
+  let context = full
+  if (context.length > 360) {
+    const idx = context.toLowerCase().indexOf(hit.word.toLowerCase())
+    const start = Math.max(0, idx - 140)
+    context = (start > 0 ? '…' : '') + context.slice(start, start + 320) + (start + 320 < context.length ? '…' : '')
+  }
+  openWordCard(hit, { textContent: context })
+}
+
+async function maybeOpenBookFromQuery() {
+  const id = new URLSearchParams(location.search).get('book')
+  if (!id) return
+  try {
+    const books = await listBooks()
+    if (books.some((b) => b.id === id)) await openBook(id)
+  } catch {}
 }

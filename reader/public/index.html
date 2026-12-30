@@ -58,6 +58,11 @@
         </svg>
         <span class="vocab-count" id="subs-count" hidden>0</span>
       </button>
+      <button class="vocab-btn" id="books-btn" type="button" aria-label="打开电子书" title="电子书" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 6.4C10.2 5.2 7.7 4.6 5 4.7v12.6c2.7-.1 5.2.5 7 1.7 1.8-1.2 4.3-1.8 7-1.7V4.7c-2.7-.1-5.2.5-7 1.7Zm0 0v12.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+        </svg>
+      </button>
       <button class="vocab-btn" id="vocab-btn" type="button" aria-label="打开生词本" title="生词本" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M6.6 4.5h10.9a1 1 0 0 1 1 1v14l-6.45-3.6L5.6 19.5v-14a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
@@ -164,11 +169,43 @@
       <ol class="lines" id="lines"></ol>
       <p class="doc-end" id="doc-end" hidden>—— 全文完 ——</p>
     </section>
+
+    <section class="book" id="view-book" hidden aria-labelledby="book-title">
+      <div class="doc-top book-top">
+        <div class="doc-top-left">
+          <button class="btn-ghost" id="book-back" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5.5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            书架
+          </button>
+          <button class="btn-ghost doc-nav-btn" id="book-toc-btn" type="button" aria-haspopup="dialog" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.5h9M4.5 12h9M4.5 17.5h9M17.2 6.5h2.3M17.2 12h2.3M17.2 17.5h2.3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            目录<span class="doc-nav-count" id="book-toc-count"></span>
+          </button>
+        </div>
+        <p class="doc-source" id="book-source"></p>
+      </div>
+
+      <header class="book-head">
+        <h1 id="book-title" tabindex="-1"></h1>
+        <p class="book-meta" id="book-meta"></p>
+      </header>
+
+      <div class="book-bar">
+        <button class="btn-ghost book-nav" id="book-prev" type="button" aria-label="上一页">上一页</button>
+        <input class="book-progress" id="book-progress" type="range" min="0" max="1" step="0.001" value="0" aria-label="阅读进度">
+        <span class="book-percent" id="book-percent">0%</span>
+        <button class="btn-ghost book-nav" id="book-next" type="button" aria-label="下一页">下一页</button>
+      </div>
+
+      <div class="book-stage" id="book-stage">
+        <p class="book-loading" id="book-loading" role="status">正在打开…</p>
+      </div>
+    </section>
   </main>
 
   <footer class="footer">
     <p>拾页 Shiyé</p>
-    <p class="footer-tech">webxtract · Ollama / OpenAI 兼容 · <a href="https://huggingface.co/mesmertech/mesm-tts" target="_blank" rel="noopener">mesm-tts</a> 语音 · 词根词缀 <a href="https://github.com/CT-mao/cigen" target="_blank" rel="noopener">cigen</a>（MIT）· 离线词典 <a href="https://github.com/KyleBing/english-vocabulary" target="_blank" rel="noopener">english-vocabulary</a>（BSD-3-Clause）</p>
+    <p class="footer-tech">webxtract · Ollama / OpenAI 兼容 · <a href="https://huggingface.co/mesmertech/mesm-tts" target="_blank" rel="noopener">mesm-tts</a> 语音 · 电子书 <a href="https://github.com/johnfactotum/foliate-js" target="_blank" rel="noopener">foliate-js</a>（MIT）· 词根词缀 <a href="https://github.com/CT-mao/cigen" target="_blank" rel="noopener">cigen</a>（MIT）· 离线词典 <a href="https://github.com/KyleBing/english-vocabulary" target="_blank" rel="noopener">english-vocabulary</a>（BSD-3-Clause）</p>
   </footer>
 
   <dialog class="word-pop" id="word-pop" popover="auto" aria-labelledby="wp-word">
@@ -341,6 +378,47 @@
     <div class="history-foot">
       <span class="history-count" id="subs-count-text"></span>
       <button class="btn-ghost" id="subs-refresh" type="button" disabled>刷新全部</button>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog books-dialog" id="books-dialog" closedby="any" aria-labelledby="books-title">
+    <div class="vocab-head">
+      <div>
+        <h1 id="books-title">电子书</h1>
+        <p class="dialog-sub">EPUB / MOBI / AZW3 / FB2 / CBZ，保存在本机</p>
+      </div>
+      <button class="icon-btn vocab-close" id="books-close" type="button" aria-label="关闭电子书">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="books-import-row">
+      <input type="file" id="books-file" accept=".epub,.mobi,.azw,.azw3,.fb2,.fbz,.cbz,application/epub+zip" hidden>
+      <button class="wp-btn wp-btn-primary" id="books-import" type="button">导入电子书</button>
+      <span class="books-hint">也可以把文件拖到这里</span>
+    </div>
+    <p class="books-status" id="books-status" role="status" aria-live="polite" hidden></p>
+    <div class="vocab-panel" id="books-panel" tabindex="0">
+      <ul class="history-list books-list" id="books-list"></ul>
+      <p class="vocab-empty" id="books-empty">还没有电子书。点「导入电子书」选择本机文件。</p>
+    </div>
+    <div class="history-foot">
+      <span class="history-count" id="books-count-text"></span>
+    </div>
+  </dialog>
+
+  <dialog class="vocab-dialog nav-dialog book-toc-dialog" id="book-toc-dialog" closedby="any" aria-labelledby="book-toc-title">
+    <div class="vocab-head">
+      <div>
+        <h1 id="book-toc-title">目录</h1>
+        <p class="dialog-sub" id="book-toc-sub"></p>
+      </div>
+      <button class="icon-btn vocab-close" id="book-toc-close" type="button" aria-label="关闭目录">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="vocab-panel" id="book-toc-panel" tabindex="0">
+      <ol class="nav-list" id="book-toc-list"></ol>
+      <p class="vocab-empty" id="book-toc-empty" hidden>这本书没有目录。</p>
     </div>
   </dialog>
 

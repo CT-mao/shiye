@@ -14,6 +14,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
+import { BOOK_EPUB_B64 } from './epub-fixture.mjs'
 
 const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
 const PORT = 9445
@@ -306,6 +307,7 @@ try {
   // normalize the theme and the classification study progress so screenshots and counts are deterministic
   await evaluate(`localStorage.setItem('shiye-theme', 'light')`)
   await evaluate(`localStorage.removeItem('shiye-classify-mastered'); localStorage.removeItem('shiye-classify-quiz')`)
+  await evaluate(`new Promise((r) => { const q = indexedDB.deleteDatabase('shiye-books'); q.onsuccess = q.onerror = q.onblocked = () => r(true) })`)
   await send('Page.reload')
   await sleep(1200)
   ok((await evaluate(`!!document.querySelector('.hero h1')`)) && !(await evaluate(`document.getElementById('view-hero').hidden`)), 'hero visible')
@@ -1617,6 +1619,240 @@ try {
     'classify state resets when leaving the article',
   )
 
+  // ---- e-books: import an EPUB into the local shelf, read it with foliate-js, look up a word ----
+  await clickSelector('#books-btn')
+  const shelfOpen = await waitFor(`(() => {
+    const d = document.getElementById('books-dialog')
+    if (!d.open) return null
+    const e = document.getElementById('books-empty')
+    if (e.hidden || e.innerText === '正在读取书架…') return null
+    return { empty: e.innerText, items: document.querySelectorAll('#books-list .book-item').length, count: document.getElementById('books-count-text').innerText }
+  })()`, 8000)
+  ok(shelfOpen && shelfOpen.items === 0 && /还没有电子书/.test(shelfOpen.empty) && shelfOpen.count === '', 'books: the top-bar button opens the local shelf (empty at first)', JSON.stringify(shelfOpen))
+
+  await evaluate(`(() => {
+    const bin = atob(${JSON.stringify(BOOK_EPUB_B64)})
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'little-garden.epub', { type: 'application/epub+zip' }))
+    const input = document.getElementById('books-file')
+    input.files = dt.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  const bookListed = await waitFor(`(() => {
+    const item = document.querySelector('#books-list .book-item')
+    if (!item) return null
+    return {
+      title: item.querySelector('.history-item-title').innerText,
+      meta: item.querySelector('.history-item-meta').innerText,
+      status: document.getElementById('books-status').innerText,
+      count: document.getElementById('books-count-text').innerText,
+    }
+  })()`, 15000)
+  console.log('  book imported:', JSON.stringify(bookListed))
+  ok(
+    bookListed && bookListed.title === 'The Little Garden' && /Ada Writer/.test(bookListed.meta) && /EPUB/.test(bookListed.meta) &&
+      /已导入 1 本电子书/.test(bookListed.status) && bookListed.count === '1 本',
+    'books: importing an EPUB stores it with its title, author and format',
+    JSON.stringify(bookListed),
+  )
+
+  await clickSelector('#books-list .book-item .history-open')
+  const bookOpened = await waitFor(`(() => {
+    if (document.getElementById('view-book').hidden) return null
+    const v = document.querySelector('#book-stage foliate-view')
+    if (!v || !v.book) return null
+    const c = v.renderer?.getContents?.()[0]
+    const text = c?.doc?.body?.innerText || ''
+    if (text.length < 200) return null
+    return {
+      title: document.getElementById('book-title').innerText,
+      meta: document.getElementById('book-meta').innerText,
+      loading: !document.getElementById('book-loading').hidden,
+      toc: !document.getElementById('book-toc-btn').hidden,
+      tocCount: document.getElementById('book-toc-count').innerText,
+      dialogClosed: !document.getElementById('books-dialog').open,
+      heroHidden: document.getElementById('view-hero').hidden,
+      docHidden: document.getElementById('view-doc').hidden,
+      query: location.search,
+      len: text.length,
+      script: Boolean(window.__bookScriptRan),
+      scriptTags: c.doc.querySelectorAll('script').length,
+      onclick: c.doc.querySelector('p')?.hasAttribute('onclick') || false,
+    }
+  })()`, 20000)
+  console.log('  book opened:', JSON.stringify(bookOpened))
+  ok(
+    bookOpened && bookOpened.title === 'The Little Garden' && /Ada Writer/.test(bookOpened.meta) && !bookOpened.loading &&
+      bookOpened.toc && bookOpened.tocCount === '2' && bookOpened.dialogClosed && bookOpened.heroHidden && bookOpened.docHidden &&
+      /^\?book=/.test(bookOpened.query),
+    'books: the EPUB renders in foliate-view with title, metadata, table of contents and ?book= in the URL',
+    JSON.stringify(bookOpened),
+  )
+  ok(
+    bookOpened && !bookOpened.script && bookOpened.scriptTags === 0 && !bookOpened.onclick,
+    'books: scripts and inline event handlers are stripped from book markup',
+    JSON.stringify({ script: bookOpened?.script, tags: bookOpened?.scriptTags, onclick: bookOpened?.onclick }),
+  )
+
+  // the book follows the app theme (currently dark) and re-styles live when the theme is toggled
+  const bookBg = () => evaluate(`(() => {
+    const v = document.querySelector('#book-stage foliate-view')
+    const doc = v.renderer.getContents()[0].doc
+    const cs = doc.defaultView.getComputedStyle(doc.body)
+    return { bg: cs.backgroundColor, color: cs.color }
+  })()`)
+  const darkBg = await bookBg()
+  await clickSelector('#theme-toggle')
+  await sleep(400)
+  const lightBg = await bookBg()
+  await clickSelector('#theme-toggle')
+  await sleep(400)
+  const darkBg2 = await bookBg()
+  const lum = (rgb) => {
+    const m = /rgba?\((\d+)[,\s]+(\d+)[,\s]+(\d+)/.exec(rgb) || []
+    return Number(m[1]) + Number(m[2]) + Number(m[3])
+  }
+  console.log('  book theme:', JSON.stringify({ darkBg, lightBg, darkBg2 }))
+  ok(lum(darkBg.bg) < 200 && lum(lightBg.bg) > 600 && darkBg2.bg === darkBg.bg, 'books: the reading view follows the theme and re-styles live', `${darkBg.bg} → ${lightBg.bg} → ${darkBg2.bg}`)
+
+  const bookWord = await evaluate(`(() => {
+    const v = document.querySelector('#book-stage foliate-view')
+    const doc = v.renderer.getContents()[0].doc
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+    let node
+    while ((node = walker.nextNode())) {
+      const m = /\\brecent\\b/i.exec(node.textContent)
+      if (!m) continue
+      const r = doc.createRange()
+      r.setStart(node, m.index)
+      r.setEnd(node, m.index + m[0].length)
+      const rr = r.getBoundingClientRect()
+      const fr = doc.defaultView.frameElement.getBoundingClientRect()
+      const x = rr.left + rr.width / 2 + fr.left
+      const y = rr.top + rr.height / 2 + fr.top
+      if (y < 80 || y > innerHeight - 80) continue
+      return { x, y, word: m[0], frame: [Math.round(fr.left), Math.round(fr.top)] }
+    }
+    return null
+  })()`)
+  ok(!!bookWord, 'books: found a dictionary word inside the rendered chapter', JSON.stringify(bookWord))
+  if (bookWord) {
+    await clickAt(bookWord.x, bookWord.y)
+    const bCard = await waitFor(`(() => {
+      const p = document.getElementById('word-pop')
+      if (!(p.matches(':popover-open') || p.classList.contains('is-open'))) return null
+      const m = document.getElementById('wp-meaning').innerText.trim()
+      const source = document.getElementById('wp-source').innerText.trim()
+      if (!m || m.includes('查询中') || !source) return null
+      const r = p.getBoundingClientRect()
+      return {
+        word: document.getElementById('wp-word').innerText, meaning: m.slice(0, 40),
+        source,
+        left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+        vw: document.documentElement.clientWidth, vh: window.innerHeight,
+      }
+    })()`, 15000)
+    console.log('  book word card:', JSON.stringify(bCard))
+    ok(bCard && bCard.word.toLowerCase() === 'recent' && bCard.meaning.length > 0 && /离线词典/.test(bCard.source), 'books: tapping a word in the book opens the word card with dictionary data', JSON.stringify(bCard))
+    ok(
+      bCard && bCard.left >= 0 && bCard.right <= bCard.vw + 0.5 && bCard.top >= 0 && bCard.bottom <= bCard.vh + 0.5 &&
+        bCard.left <= bookWord.x && bookWord.x <= bCard.right && bCard.top >= bookWord.y - 400 && bCard.top <= bookWord.y + 120,
+      'books: the word card is positioned next to the word inside the iframe (iframe offset applied)',
+      `${bCard?.left},${bCard?.top} vs word ${Math.round(bookWord.x)},${Math.round(bookWord.y)}`,
+    )
+    await evaluate(`document.getElementById('wp-close').click()`)
+    await sleep(200)
+  }
+
+  await clickSelector('#book-toc-btn')
+  const bToc = await waitFor(`(() => {
+    const d = document.getElementById('book-toc-dialog')
+    if (!d.open) return null
+    const items = [...d.querySelectorAll('#book-toc-list .nav-open')].map((b) => b.innerText)
+    return items.length ? { items, sub: document.getElementById('book-toc-sub').innerText, emptyHidden: document.getElementById('book-toc-empty').hidden } : null
+  })()`, 5000)
+  console.log('  book toc:', JSON.stringify(bToc))
+  ok(bToc && bToc.items.join('|') === 'Chapter One|Chapter Two' && /2 章/.test(bToc.sub) && bToc.emptyHidden, 'books: the contents dialog lists both chapters', JSON.stringify(bToc))
+  await clickSelector('#book-toc-list .nav-item:nth-child(2) .nav-open')
+  const bCh2 = await waitFor(`(() => {
+    const v = document.querySelector('#book-stage foliate-view')
+    const t = v.renderer.getContents()[0]?.doc?.body?.innerText || ''
+    return !document.getElementById('book-toc-dialog').open && t.includes('Second chapter begins') ? t.slice(0, 60) : null
+  })()`, 10000)
+  ok(!!bCh2, 'books: picking a chapter in the contents jumps to it', String(bCh2))
+
+  const bBefore = await evaluate(`Number(document.getElementById('book-progress').value)`)
+  await clickSelector('#book-next')
+  const bNext = await waitFor(`(() => { const v = Number(document.getElementById('book-progress').value); return v > ${bBefore} ? v : null })()`, 5000)
+  await sleep(600)
+  await clickSelector('#book-prev')
+  const bPrev = await waitFor(`(() => { const v = Number(document.getElementById('book-progress').value); return v < ${bNext ?? bBefore} - 0.005 ? v : null })()`, 5000)
+  console.log('  book pages:', bBefore, bNext, bPrev)
+  ok(bNext && bNext > bBefore && bPrev && bPrev <= bNext, 'books: next / previous page buttons turn the page and update progress', `${bBefore} → ${bNext} → ${bPrev}`)
+
+  await sleep(900)
+  await evaluate(`(() => { const i = document.getElementById('book-progress'); i.value = '0.5'; i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  const bHalf = await waitFor(`(() => {
+    const v = Number(document.getElementById('book-progress').value)
+    const p = parseInt(document.getElementById('book-percent').innerText, 10)
+    const view = document.querySelector('#book-stage foliate-view')
+    const t = view?.renderer?.getContents?.()[0]?.doc?.body?.innerText || ''
+    return Math.abs(v - 0.5) < 0.03 && Math.abs(p - 50) <= 3 && /Chapter One/.test(t) && !/Second chapter begins/.test(t)
+      ? { v, p, head: t.slice(0, 30) } : null
+  })()`, 10000)
+  ok(!!bHalf, 'books: the progress slider jumps to a fraction of the book', JSON.stringify(bHalf))
+
+  const bKeyBefore = await evaluate(`Number(document.getElementById('book-progress').value)`)
+  await pressKey('ArrowRight', 39)
+  const bKey = await waitFor(`(() => { const v = Number(document.getElementById('book-progress').value); return v > ${bKeyBefore} + 0.005 ? v : null })()`, 8000)
+  ok(!!bKey, 'books: ArrowRight turns to the next page', `${bKeyBefore} → ${bKey}`)
+  await sleep(900)
+  const savedPct = await evaluate(`Number(document.getElementById('book-progress').value)`)
+
+  await clickSelector('#book-back')
+  const shelfBack = await waitFor(`(() => {
+    const d = document.getElementById('books-dialog')
+    if (!d.open || !document.getElementById('view-book').hidden) return null
+    const item = document.querySelector('#books-list .book-item')
+    if (!item) return null
+    return {
+      meta: item.querySelector('.history-item-meta').innerText,
+      hero: !document.getElementById('view-hero').hidden,
+      doc: document.getElementById('view-doc').hidden,
+      query: location.search,
+    }
+  })()`, 8000)
+  console.log('  shelf after back:', JSON.stringify(shelfBack))
+  ok(shelfBack && shelfBack.hero && shelfBack.doc && shelfBack.query === '' && /已读/.test(shelfBack.meta), 'books: back saves progress, returns to the shelf and clears ?book=', JSON.stringify(shelfBack))
+
+  await clickSelector('#books-list .book-item .history-open')
+  const bookReopened = await waitFor(`(() => {
+    if (document.getElementById('view-book').hidden) return null
+    const v = document.querySelector('#book-stage foliate-view')
+    if (!v || !v.book || !document.getElementById('book-loading').hidden) return null
+    const c = v.renderer?.getContents?.()[0]
+    if (!c) return null
+    return { pct: Number(document.getElementById('book-progress').value), percent: document.getElementById('book-percent').innerText, text: (c.doc.body.innerText || '').slice(0, 50) }
+  })()`, 15000)
+  console.log('  book reopened:', JSON.stringify({ ...bookReopened, savedPct }))
+  ok(bookReopened && Math.abs(bookReopened.pct - savedPct) < 0.03, 'books: reopening restores the saved position', `${savedPct} → ${bookReopened?.pct}`)
+
+  await clickSelector('#book-back')
+  await waitFor(`document.getElementById('books-dialog')?.open && document.querySelectorAll('#books-list .book-item').length === 1`, 8000)
+  await clickSelector('#books-list .book-item .history-remove')
+  const bookGone = await waitFor(`(() => {
+    const e = document.getElementById('books-empty')
+    return document.querySelectorAll('#books-list .book-item').length === 0 && !e.hidden && e.innerText !== '正在读取书架…'
+      ? { text: e.innerText, count: document.getElementById('books-count-text').innerText }
+      : null
+  })()`, 8000)
+  ok(bookGone && /还没有电子书/.test(bookGone.text) && bookGone.count === '', 'books: deleting removes the book from the shelf', JSON.stringify(bookGone))
+  await clickSelector('#books-close')
+  await sleep(250)
+  ok(!(await evaluate(`document.getElementById('books-dialog').open`)) && !(await evaluate(`document.getElementById('view-hero').hidden`)), 'books: the shelf dialog closes back to the hero')
+
   // mobile
   await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true })
   await send('Page.navigate', { url: BASE + '/' })
@@ -1634,16 +1870,21 @@ try {
     const rect = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } }
     const text = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('vocab-count'))).map((n) => n.textContent.trim()).join('')
     const subs = document.getElementById('subs-btn')
+    const books = document.getElementById('books-btn')
     const vocab = document.getElementById('vocab-btn')
-    const buttons = ['settings-btn', 'subs-btn', 'vocab-btn', 'theme-toggle'].map((id) => ({ id, ...rect(document.getElementById(id)) }))
+    const buttons = ['settings-btn', 'subs-btn', 'books-btn', 'vocab-btn', 'theme-toggle'].map((id) => ({ id, ...rect(document.getElementById(id)) }))
     return {
       subsText: text(subs),
+      booksText: text(books),
       vocabText: text(vocab),
       subsIcons: subs.querySelectorAll('svg').length,
+      booksIcons: books.querySelectorAll('svg').length,
       vocabIcons: vocab.querySelectorAll('svg').length,
       subsLabel: subs.getAttribute('aria-label'),
+      booksLabel: books.getAttribute('aria-label'),
       vocabLabel: vocab.getAttribute('aria-label'),
       subsTitle: subs.title,
+      booksTitle: books.title,
       vocabTitle: vocab.title,
       buttons,
       sameRow: new Set(buttons.map((b) => b.top)).size === 1,
@@ -1654,13 +1895,13 @@ try {
     }
   })()`)
   const topbarOk = (t) =>
-    t.subsText === '' && t.vocabText === '' && t.subsIcons === 1 && t.vocabIcons === 1 &&
-    t.subsLabel && t.vocabLabel && t.subsTitle && t.vocabTitle &&
+    t.subsText === '' && t.booksText === '' && t.vocabText === '' && t.subsIcons === 1 && t.booksIcons === 1 && t.vocabIcons === 1 &&
+    t.subsLabel && t.booksLabel && t.vocabLabel && t.subsTitle && t.booksTitle && t.vocabTitle &&
     t.buttons.every((b) => b.width >= 38 && b.height >= 38 && b.left >= 0 && b.right <= t.vw) &&
     t.sameRow && t.actionsRight <= t.vw && t.brand.right < t.buttons[0].left && !t.overflow
   const mTop = await topbarInfo()
   console.log('  mobile topbar:', JSON.stringify(mTop))
-  ok(topbarOk(mTop), 'mobile: subscriptions and vocabulary are icon-only in the top bar, one row, nothing clipped', `${mTop.buttons.map((b) => b.width + 'x' + b.height).join(' ')} · brand ${mTop.brand.width}px`)
+  ok(topbarOk(mTop), 'mobile: subscriptions, e-books and vocabulary are icon-only in the top bar, one row, nothing clipped', `${mTop.buttons.map((b) => b.width + 'x' + b.height).join(' ')} · brand ${mTop.brand.width}px`)
   await shot('06b-hero-mobile-topbar')
   await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 740, deviceScaleFactor: 2, mobile: true })
   await sleep(300)
@@ -2023,6 +2264,135 @@ try {
   await clickSelector('#history-close')
   await sleep(250)
   ok(!(await evaluate(`document.getElementById('history-dialog').open`)), 'mobile history dialog closed')
+
+  // mobile: e-books — the shelf sheet fits the phone; a book renders, turns pages and looks up words on the small screen
+  await clickSelector('#books-btn')
+  const mShelf = await waitFor(`(() => {
+    const d = document.getElementById('books-dialog')
+    if (!d.open) return null
+    const e = document.getElementById('books-empty')
+    if (e.hidden || e.innerText === '正在读取书架…') return null
+    const r = d.getBoundingClientRect()
+    return {
+      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom), height: Math.round(r.height),
+      panelHeight: Math.round(document.getElementById('books-panel').getBoundingClientRect().height),
+      vw: document.documentElement.clientWidth, vh: window.innerHeight,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }
+  })()`, 8000)
+  console.log('  mobile books dialog:', JSON.stringify(mShelf))
+  ok(mShelf && mShelf.left >= 0 && mShelf.right <= 390.5 && mShelf.bottom <= mShelf.vh + 0.5 && !mShelf.overflow, 'mobile: the e-book shelf fits the screen as a bottom sheet', JSON.stringify(mShelf))
+  ok(mShelf && mShelf.height >= mShelf.vh * 0.75 && mShelf.panelHeight >= 150, 'mobile: the e-book shelf sheet is tall enough to work in (not collapsed)', `${mShelf?.height}px tall · panel ${mShelf?.panelHeight}px`)
+  await shot('26-books-mobile')
+
+  await evaluate(`(() => {
+    const bin = atob(${JSON.stringify(BOOK_EPUB_B64)})
+    const bytes = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+    const dt = new DataTransfer()
+    dt.items.add(new File([bytes], 'little-garden.epub', { type: 'application/epub+zip' }))
+    const input = document.getElementById('books-file')
+    input.files = dt.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+  })()`)
+  const mListed = await waitFor(`(() => {
+    const item = document.querySelector('#books-list .book-item')
+    return item && item.querySelector('.history-item-title').innerText === 'The Little Garden' ? true : null
+  })()`, 15000)
+  ok(!!mListed, 'mobile: importing an EPUB from the shelf sheet works')
+  await clickSelector('#books-list .book-item .history-open')
+  const mBook = await waitFor(`(() => {
+    if (document.getElementById('view-book').hidden) return null
+    const v = document.querySelector('#book-stage foliate-view')
+    if (!v || !v.book || !document.getElementById('book-loading').hidden) return null
+    const c = v.renderer?.getContents?.()[0]
+    const text = c?.doc?.body?.innerText || ''
+    if (text.length < 200) return null
+    const stage = document.getElementById('book-stage').getBoundingClientRect()
+    const prev = document.getElementById('book-prev').getBoundingClientRect()
+    const next = document.getElementById('book-next').getBoundingClientRect()
+    const slider = document.getElementById('book-progress').getBoundingClientRect()
+    const title = document.getElementById('book-title').getBoundingClientRect()
+    return {
+      title: document.getElementById('book-title').innerText,
+      stage: { left: Math.round(stage.left), right: Math.round(stage.right), width: Math.round(stage.width), height: Math.round(stage.height) },
+      prev: { left: Math.round(prev.left), right: Math.round(prev.right), width: Math.round(prev.width) },
+      next: { left: Math.round(next.left), right: Math.round(next.right), width: Math.round(next.width) },
+      sliderWidth: Math.round(slider.width),
+      titleTop: Math.round(title.top),
+      vw: document.documentElement.clientWidth, vh: window.innerHeight,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+    }
+  })()`, 20000)
+  console.log('  mobile book view:', JSON.stringify(mBook))
+  ok(
+    mBook && mBook.title === 'The Little Garden' && !mBook.overflow &&
+      mBook.stage.left >= 0 && mBook.stage.right <= mBook.vw + 0.5 && mBook.stage.height >= 280 &&
+      mBook.prev.left >= 0 && mBook.next.right <= mBook.vw + 0.5 && mBook.sliderWidth >= 60,
+    'mobile: the e-book reader fits the phone (stage, page buttons and progress slider inside the viewport)',
+    JSON.stringify(mBook),
+  )
+  await shot('27-book-mobile')
+  const mBookWord = await evaluate(`(() => {
+    const v = document.querySelector('#book-stage foliate-view')
+    const doc = v.renderer.getContents()[0].doc
+    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+    let node
+    while ((node = walker.nextNode())) {
+      const m = /\\brecent\\b/i.exec(node.textContent)
+      if (!m) continue
+      const r = doc.createRange()
+      r.setStart(node, m.index)
+      r.setEnd(node, m.index + m[0].length)
+      const rr = r.getBoundingClientRect()
+      const fr = doc.defaultView.frameElement.getBoundingClientRect()
+      const x = rr.left + rr.width / 2 + fr.left
+      const y = rr.top + rr.height / 2 + fr.top
+      if (y < 80 || y > innerHeight - 80) continue
+      return { x, y }
+    }
+    return null
+  })()`)
+  ok(!!mBookWord, 'mobile: found a word in the rendered book page', JSON.stringify(mBookWord))
+  if (mBookWord) {
+    await clickAt(mBookWord.x, mBookWord.y)
+    const mCard = await waitFor(`(() => {
+      const p = document.getElementById('word-pop')
+      if (!(p.matches(':popover-open') || p.classList.contains('is-open'))) return null
+      const m = document.getElementById('wp-meaning').innerText.trim()
+      const source = document.getElementById('wp-source').innerText.trim()
+      if (!m || m.includes('查询中') || !source) return null
+      const r = p.getBoundingClientRect()
+      return {
+        word: document.getElementById('wp-word').innerText, source,
+        left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+        vw: document.documentElement.clientWidth, vh: window.innerHeight,
+      }
+    })()`, 15000)
+    console.log('  mobile book word card:', JSON.stringify(mCard))
+    ok(
+      mCard && mCard.word.toLowerCase() === 'recent' && /离线词典/.test(mCard.source) && mCard.left >= 0 && mCard.right <= mCard.vw + 0.5 &&
+        mCard.top >= 0 && mCard.bottom <= mCard.vh + 0.5 && mCard.left <= mBookWord.x && mBookWord.x <= mCard.right,
+      'mobile: tapping a word in the book opens the card inside the viewport next to the word',
+      JSON.stringify(mCard),
+    )
+    await evaluate(`document.getElementById('wp-close').click()`)
+    await sleep(200)
+  }
+  const mPctBefore = await evaluate(`Number(document.getElementById('book-progress').value)`)
+  await clickSelector('#book-next')
+  const mPctAfter = await waitFor(`(() => { const v = Number(document.getElementById('book-progress').value); return v > ${mPctBefore} ? v : null })()`, 5000)
+  ok(!!mPctAfter, 'mobile: the next-page button turns the page', `${mPctBefore} → ${mPctAfter}`)
+  await clickSelector('#book-back')
+  await waitFor(`document.getElementById('books-dialog')?.open && document.querySelectorAll('#books-list .book-item').length === 1`, 8000)
+  await clickSelector('#books-list .book-item .history-remove')
+  const mGone = await waitFor(`(() => {
+    const e = document.getElementById('books-empty')
+    return document.querySelectorAll('#books-list .book-item').length === 0 && !e.hidden && e.innerText !== '正在读取书架…' ? e.innerText : null
+  })()`, 8000)
+  ok(!!mGone && /还没有电子书/.test(mGone), 'mobile: deleting the book returns the shelf to its empty state', String(mGone))
+  await clickSelector('#books-close')
+  await sleep(250)
 
   await send('Emulation.clearDeviceMetricsOverride')
 

@@ -2,7 +2,7 @@
 
 把任意中英文网页变成**逐行中英对照**的阅读页，然后**一键用英文朗读**；读到不认识的英文单词，点一下或长按，就能**查词、加入生词本、生成例句**，例句还能**单独播放、收藏**。查词和例句会**优先显示内置离线词典**（音标、词性释义、短语、例句），词典没收录或例句用完时才交给 Hunyuan-MT / 对话模型。译文还可以按**词根词缀分类学习**：把译文里的单词拆成前缀 / 词根 / 后缀，再用词根词缀库、闪卡复习和随堂小测巩固。
 
-一条链路：抓正文（webxtract）→ 分句成行 → 逐行翻成英文 → 网页边翻边显示 → 服务端合成英文语音（mesm-tts 引擎）→ 浏览器顺序播放并高亮当前行。翻译默认走本机 Ollama 的 Hunyuan-MT；查词先查**离线词典**（14,617 个单词，含音标、释义、短语、例句，纯内存、不联网），未收录的词再交给 Hunyuan-MT；例句同样先用词典例句（每批 3 条，可「换一批」），用完后由本机通用对话模型（默认 `qwen3.5`）续写。也可以在页面右上角「模型设置」里切换到任意 **OpenAI 兼容**接口（自定义 Base URL、API Key、翻译模型与例句模型），翻译、查词回退、例句回退会一起切过去。词根词缀分类完全离线，不调用任何模型。还可以**订阅 RSS / Atom 订阅源**（输入网站地址会自动发现它的订阅源，顶栏「订阅」带未读数徽标），点开条目照常走阅读流程；读 **docsify 文档站**（如 GitHub Pages 上的 `Info-System-PMP`）时，页面顶部会多一个「目录」按钮，列出站点 `_sidebar.md` 里的全部章节，点一下就能切换。
+一条链路：抓正文（webxtract）→ 分句成行 → 逐行翻成英文 → 网页边翻边显示 → 服务端合成英文语音（mesm-tts 引擎）→ 浏览器顺序播放并高亮当前行。翻译默认走本机 Ollama 的 Hunyuan-MT；查词先查**离线词典**（14,617 个单词，含音标、释义、短语、例句，纯内存、不联网），未收录的词再交给 Hunyuan-MT；例句同样先用词典例句（每批 3 条，可「换一批」），用完后由本机通用对话模型（默认 `qwen3.5`）续写。也可以在页面右上角「模型设置」里切换到任意 **OpenAI 兼容**接口（自定义 Base URL、API Key、翻译模型与例句模型），翻译、查词回退、例句回退会一起切过去。词根词缀分类完全离线，不调用任何模型。还可以**订阅 RSS / Atom 订阅源**（输入网站地址会自动发现它的订阅源，顶栏「订阅」带未读数徽标），点开条目照常走阅读流程；读 **docsify 文档站**（如 GitHub Pages 上的 `Info-System-PMP`）时，页面顶部会多一个「目录」按钮，列出站点 `_sidebar.md` 里的全部章节，点一下就能切换。顶栏中间还有**电子书**图标按钮：导入本机 EPUB / MOBI / AZW3 / FB2 / CBZ 等电子书，在拾页里直接翻页阅读（foliate-js 引擎），书页里点词同样能查离线词典、加生词本，进度自动记住。
 
 ```
 浏览器 ──POST /api/read─────▶ 抓取 + 抽取 ──▶ Hunyuan-MT (Ollama) 或 OpenAI 兼容接口 ──NDJSON 流──▶ 逐行渲染
@@ -87,6 +87,7 @@ node reader/server.mjs --port 8081
 12. **阅读历史**：点左上角的书页图标 / 「拾页 Shiyé」打开「阅读历史」弹窗，按时间倒序列出读过的文章（最多 100 条，同一链接只留一条并移到最前）：标题、站点 · 时间 · 行数，当前正在读的那篇标「正在阅读」。点条目直接打开那篇文章（就是当前这篇时只关闭弹窗）；条目右侧的垃圾桶删掉一条；底部「清空历史」需要再点一次确认（4 秒内不点自动复位）。历史与译文缓存分开存放：清空历史不会删掉缓存，重读同一篇仍然秒开。空列表显示「还没有阅读记录。读过的文章会出现在这里。」，读取失败显示「无法读取阅读历史」。
 13. **订阅**：顶栏只有订阅图标按钮（不显示文字，右上角未读总数徽标，超过 99 显示 `99+`，0 时不显示）打开「订阅」弹窗。输入框可以粘 RSS / Atom 地址，也可以直接填网站地址——会自动从页面的 `<link rel="alternate">` 找订阅源，再试常见路径（站点根目录和页面所在目录下的 `/feed`、`/rss.xml`、`/atom.xml`、`/feed.xml`、`/index.xml`）。查找期间按钮显示「查找中…」，新订阅显示「已订阅「名称」· N 篇」，重复订阅同一源显示「已更新「名称」· N 篇」（保留已读标记，不会多出一条），失败时在状态行显示原因。列表按订阅源分组：标题、`域名 · N 条未读（或「已读完」）· 更新时间`，下面列出全部条目（标题、作者 · 时间 · 已读标记，已读条目淡化显示；每条最多 50 条，按时间倒序），刷新失败时在该源下方显示「刷新失败：原因」。点条目会先标记已读、再打开文章（正常阅读流程，进历史）；每个源右侧有刷新（只刷这一个）和垃圾桶（直接删掉，不弹确认）；底部显示 `N 个订阅 · M 条未读` 和「刷新全部」（逐个拉取并合并新条目，保留已读标记，完成后显示「已是最新」或「K 个订阅刷新失败」），结果通过 `aria-live` 播报。空列表显示「还没有订阅。输入一个 RSS 链接，或一个带订阅源的网站地址。」。
 14. **目录（docsify 文档站）**：读 docsify 站点时，标题栏「换一个链接」旁边多出「目录 N」按钮（普通文章没有这个按钮）。点开是「目录」抽屉，按 `_sidebar.md` 的层级列出全部章节（`?id=` 指向同页的锚点条目、纯文本分组不显示，外链保留），当前所在章节高亮；点章节直接打开那一章（走正常阅读流程，进历史）。取不到侧栏时只是不显示目录按钮，不影响阅读。
+15. **电子书**：顶栏订阅与生词本之间的书本图标按钮（不显示文字，`aria-label` / `title` 为「打开电子书 / 电子书」）打开「电子书」弹窗——桌面是居中的模态，窄屏是贴底抽屉。点「导入电子书」选择本机文件（`.epub` / `.mobi` / `.azw` / `.azw3` / `.fb2` / `.fbz` / `.cbz`），也可以把文件直接拖进弹窗；导入后书架上列出标题、作者 · 格式 · 大小 · 已读进度（有进度时显示 `已读 74% · 章节名`）。点条目进入全屏阅读视图：顶部是「返回书架」、标题与元信息（作者 · 格式 · 大小）、「目录 N」按钮；中间是 foliate-js 的分页渲染舞台（可左右滑动或点「上一页 / 下一页」，桌面也支持 `←` / `→` 方向键）；底部是进度滑块与百分比。点「目录」列出全书章节，点一章直接跳过去。阅读视图打开时地址栏带 `?book=<id>`，刷新页面会回到这本书和上次的位置。书页里点一下英文单词（触屏长按约半秒也可以，拖选文字不触发）会弹出和网页阅读同一张单词卡：离线词典释义 / 音标 / 短语 / 例句、词根词缀、加入生词本、生成例句，全部照常可用；卡片会按单词在书页里的实际位置定位在词下方（自动避开屏幕边缘）。书页跟随深浅色主题实时切换，正文不可选中复制（避免触屏弹出系统选词菜单），书里的 `<script>`、`on*` 事件属性与 `javascript:` 链接在渲染前就被清掉。书库和文件存在浏览器 IndexedDB（`shiye-books`），不上传；删除条目需要点条目右侧的垃圾桶。
 
 小提示：在桌面上拖选一段文字不会触发查词（方便复制）；中文正文不参与查词，只查英文单词。
 
@@ -100,8 +101,8 @@ node reader/server.mjs --port 8081
 - 英文原文页面不翻译，直接按英文排版朗读；超过 400 行的页面只取前 400 行并标注。
 - 单词高亮用 CSS Custom Highlight API（`CSS.highlights` + `::highlight(word-lookup)`），不给正文套 `<span>`，关闭卡片即清除；不支持的浏览器自动降级为不高亮。
 - 单词卡是原生 `<dialog popover="auto">`（`dialog` 元素自带对话框语义，`aria-labelledby` 指向单词，自带 `Esc` 与点外关闭），位置按锚点单词实时计算并在视口内翻转/夹紧，滚动时跟随、滚出视口自动收起；卡片头部（单词、音标、×）固定在顶部不随内容滚动，只有正文（`.wp-body`）滚动，所以内容再长 × 也一直在右上角；点页面任意空白处（包括正文里非英文的文字）都会关闭卡片，点另一个英文单词则切换到那个词。生词本是原生模态 `<dialog>`（`showModal()`，移动端贴底为抽屉，`closedby="any"` + 兜底点外关闭），内部用带 `role="tablist"` 的两个标签页切换「生词 / 收藏例句」，支持左右方向键、`Home`、`End`。不支持 Popover API 的浏览器（iOS 16 / Safari < 17）走 `.is-open` class 回退（`.word-pop.is-open` 单独成条规则，不能与 `:popover-open` 同列，否则 WebKit 16 丢弃整条规则、单词卡不显示）；触屏上长按英文正文不会弹出系统选词菜单（`-webkit-touch-callout: none; user-select: none`），桌面仍可拖选复制。
-- 顶栏的订阅与生词本都只是图标按钮（方形 2.5rem，和设置 / 深浅色按钮一致），文字放在 `aria-label` / `title` 里；320–360 px 的窄屏上四个按钮仍保持一行、不横向溢出。
-- 窄屏（≤620 px）下所有模态弹窗（设置 / 生词本 / 分类 / 历史 / 订阅 / 目录）都是贴底的底部抽屉，统一固定高度 `86vh`（分类 88vh 上限内同为 86vh），内容区（`.vocab-panel` / `.settings-form`）用 `flex: 1 1 auto` 把剩余高度都分给可滚动列表。iOS 16 的 WebKit 会把「`fit-content` 弹窗里装着 `flex-basis: 0` 滚动面板」的高度算成 0，导致设置 / 历史弹窗只剩头尾两条、点不动；定高 + `flex-basis: auto` 后任何引擎下都能正常使用。
+- 顶栏的订阅、电子书与生词本都只是图标按钮（方形 2.5rem，和设置 / 深浅色按钮一致），文字放在 `aria-label` / `title` 里；320–360 px 的窄屏上五个按钮仍保持一行、不横向溢出。
+- 窄屏（≤620 px）下所有模态弹窗（设置 / 生词本 / 分类 / 历史 / 订阅 / 电子书 / 目录）都是贴底的底部抽屉，统一固定高度 `86vh`（分类 88vh 上限内同为 86vh），内容区（`.vocab-panel` / `.settings-form`）用 `flex: 1 1 auto` 把剩余高度都分给可滚动列表。iOS 16 的 WebKit 会把「`fit-content` 弹窗里装着 `flex-basis: 0` 滚动面板」的高度算成 0，导致设置 / 历史弹窗只剩头尾两条、点不动；定高 + `flex-basis: auto` 后任何引擎下都能正常使用。
 - 「阅读历史」是原生 `<dialog>`（`showModal()`，`closedby="any"` + 兜底点外关闭，`aria-labelledby` 指向 `h1` 标题「阅读历史」），移动端同样贴底为抽屉；列表项标题两行截断，元信息一行（`站点 · MM-DD HH:mm · N 行 · 正在阅读`），删除按钮带 `aria-label`（`删除历史记录：标题`）；清空按钮第一次点击后文字变为「再点一次确认清空」，4 秒后自动复位，删除与清空的结果通过 `aria-live` 播报。
 - 例句的朗读 / 收藏按钮是原生 `button`，收藏按钮带 `aria-pressed`，状态变化通过 `aria-live` 播报；收藏的星标在单词卡、生词条目、收藏例句页三处保持同步。
 - 单词卡自上而下是「释义 → 来源行 → 词根词缀 → 所在句子 → 短语 → 例句」：来源行写明数据出处（`离线词典 · 原形 x · 托福 / SAT`、`离线词典` 或 `离线词典未收录 · 机器翻译`），释义按词性逐行显示，短语与例句各用一个列表，例句标题右侧提示当前例句来源（`离线词典 · 可朗读 · 点 ☆ 收藏` / `可朗读 · 点 ☆ 收藏`）；没有例句且装了对话模型时提示可以生成例句，按钮文字随状态变为「生成例句 / 换一批例句 / 已显示全部例句」。
@@ -253,6 +254,16 @@ node reader/server.mjs --port 8081
 - 服务端把文本直接交给引擎音素化（pv 音色走直通，不加载 eSpeak NG），生僻词发音可能不准
 - 音频按行缓存在前端内存，重复播放不再请求；引擎按 `voice+model` LRU 3 常驻
 
+## 电子书（foliate-js）怎么做的
+
+- **引擎**：采用 MIT 许可的 [foliate-js](https://github.com/johnfactotum/foliate-js)（纯 JS ES modules，无构建步骤），原样放在 `public/vendor/foliate-js/`（`view.js`、`epub.js`、`epubcfi.js`、`progress.js`、`overlayer.js`、`text-walker.js`、`paginator.js`、`fixed-layout.js`、`comic-book.js`、`fb2.js`、`mobi.js`、`search.js`、`tts.js` 及自带 `vendor/zip.js`、`vendor/fflate.js`、`LICENSE`），由 `public/books.js` 按需动态 `import('/vendor/foliate-js/view.js')` 加载。桌面 `server.mjs` 按扩展名输出 `text/javascript`，App 构建时把整个目录复制到 `dist/vendor/foliate-js/`（`FOLIATE_VIEW` 保持为外部动态导入，不打进 bundle）。
+- **书库**：`public/books.js` 打开 IndexedDB 数据库 `shiye-books`，`meta` 表存每本书的 `{id, title, author, format, size, addedAt, progress:{cfi, fraction, label, at}}`，`files` 表存原始文件 `ArrayBuffer`。桌面浏览器与 Capacitor WebView 通用，不经过服务端，也没有新增 API。导入时用 foliate 的 `makeBook()` 读元数据（标题、作者、格式），失败的文件不落库。
+- **阅读视图**：`#view-book` 是独立于文章阅读的全屏视图，`#book-stage` 有明确高度（桌面 `clamp(26rem, calc(100dvh - 18rem), 54rem)`，窄屏 `calc(100dvh - 20rem)` 最小 20rem），里面动态创建 `<foliate-view id="book-view">`。打开流程：`view.open(file)` → `attachBookSanitizer(view.book)` → `renderer.setStyles(bookCss())` → `view.init({ lastLocation: 保存的 CFI（或 {fraction}） })`（首次打开用 `{ showTextStart: true }`）。`relocate` 事件更新标题 / 进度滑块 / 百分比，并 500 ms 防抖把进度写回 IndexedDB；返回书架或关闭阅读视图时立即保存。`?book=<id>` 用 `history.replaceState` 写入，启动时 `maybeOpenBookFromQuery()` 恢复，回到书架时清掉。
+- **主题**：`bookCss()` 读取当前页面 `body` 的计算背景色与文字色，生成注入 iframe 的样式（背景 / 文字 / 链接 / 选中色，以及 `@media (hover: none)` 下禁止系统选词菜单）；切换深浅色时 `setupTheme.update()` 调 `renderer.setStyles(bookCss())` 实时刷新书页。
+- **查词**：`view` 的 `load` 事件拿到每章 iframe 的 `doc`，`attachBookWordLookup(doc)` 在 iframe 文档上监听 `click` 与 420 ms 长按，用 `caretRangeFromPoint` / `caretPositionFromPoint` 取词（跳过链接 `a[href]` 与非折叠选区，触屏长按后抑制紧随的 click），再取所在块级元素的上下文（≤360 字）调 `openWordCard(hit, { textContent })`。`openWordCard` 用 `hit.node.ownerDocument.createRange()` 建 Range（兼容主文档与 iframe 文档），`positionWordCard` 用 `wordAnchorRect()` 给 iframe 内 Range 的矩形加上 `frameElement.getBoundingClientRect()` 偏移，所以卡片定位和主页面一样准。高亮按 Range 所属文档的 `CSS.highlights` 设置（iOS 16.6 等不支持 Custom Highlight API 的浏览器自动跳过）。翻页 `relocate` 时关闭单词卡。
+- **安全**：`stripBookScripts` 去掉 `<script>`、所有 `on*` 属性、`javascript:` 协议的 `href`/`src` 与 `<iframe>/<object>/<embed>`；`attachBookSanitizer` 在 `load` 事件里把 `detail.allow` 设为 `false` 拒绝 `isScript`，并在 `data` 事件里对 HTML / XML 内容再清洗一遍。测试夹具里章节内的 `<script>` 与 `<p onclick>` 都不会执行或保留。
+- **与网页阅读切换**：开始读文章（`startRead`）前先关闭阅读视图；进入阅读视图（`leaveDocForBook`）会停掉朗读 / 翻译、关闭单词卡 / 分类 / 目录弹窗并隐藏文章与首页；删除正在读的书会先关闭视图。`←` / `→` 方向键在没有弹窗打开、焦点不在输入框时翻页。
+
 ## 实测（本机，i7 级 CPU，无 GPU）
 
 | 场景 | 结果 |
@@ -277,7 +288,7 @@ node reader/server.mjs --port 8081
 ```powershell
 node reader/test-extract.mjs         # 抓取 / 正文抽取管线：辅助函数、挑战页 / 登录页 / 已删除页识别、微信 cgiDataNew 解码、JSON-LD、容器与密度回退、备选 URL 与移动 UA 重试、docsify 路由与 `_sidebar.md` 解析（本地夹具 + 桩 fetch，不访问外网）（77 项）
 node reader/test-server.mjs          # 服务端：配置、静态资源、NDJSON 流、分批懒翻译、缓存、TTS、离线词典、查词/例句/生词本/收藏例句、阅读历史、订阅（RSS / Atom 发现、解析、刷新、已读）、docsify 目录、词根词缀库/查词/分类、模型设置、学习难度、OpenAI 兼容 mock（含关闭思考探测/流式 SSE、中途停止会中止上游请求）、错误码（215 项）
-node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含分批懒翻译与滚动续翻、停止/继续、朗读自动续翻、朗读跳过没有英文文本的行（不提示不暂停）、音色自定义菜单、离线词典词卡、设置弹窗的两个标签页与学习难度、词汇分类学习四个标签页、阅读历史弹窗、移动端单行朗读栏与音色菜单、顶栏订阅/生词本仅图标且 360 px 不溢出、各底部抽屉高度不被压扁、无 Popover API 的单词卡回退（点按 / 长按 / × 关闭）、设置 legend 单行、iOS 16 样式静态守卫、单词卡固定 × / 点空白关闭、控件无系统点按高亮）+ 截图到 reader/out/screens/（177 项）
+node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含分批懒翻译与滚动续翻、停止/继续、朗读自动续翻、朗读跳过没有英文文本的行（不提示不暂停）、音色自定义菜单、离线词典词卡、设置弹窗的两个标签页与学习难度、词汇分类学习四个标签页、阅读历史弹窗、移动端单行朗读栏与音色菜单、顶栏订阅/生词本仅图标且 360 px 不溢出、各底部抽屉高度不被压扁、无 Popover API 的单词卡回退（点按 / 长按 / × 关闭）、设置 legend 单行、iOS 16 样式静态守卫、单词卡固定 × / 点空白关闭、控件无系统点按高亮、电子书（导入 EPUB、foliate-js 渲染、脚本与 `onclick` 清洗、主题实时切换、书页点词查离线词典与定位、目录、翻页 / 滑块 / 方向键、进度保存与恢复、删除，以及 390 px 手机布局））+ 截图到 reader/out/screens/（209 项）
 ```
 
 `test-extract.mjs` 在 9468 端口起一个只读夹具服务，用 `fetchArticle()` 走完每种页面类型（正常文章、短文章、短笔记、公众号、JSON-LD、密度回退、容器、各类拦截页、404、非网页），再通过替换 `globalThis.fetch` 验证知乎 / B 站备选链接、移动 UA 重试、全部失败时的错误码与调用方中止。
@@ -298,7 +309,9 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 
 `browser-test.mjs` 会自己拉起独立 profile 的 headless Chrome（9445 端口）和一个 mock OpenAI `/v1/models`（9456 端口），不碰你正在用的浏览器；
 覆盖：首页 → 设置（默认打开「模型设置」标签页、Ollama 默认、切 OpenAI 兼容、空 Base URL 校验、关闭思考与流式选项、Key 显示/隐藏、测试连接与模型建议、「学习难度」标签页 8 档默认「不限」且隐藏「测试连接」、方向键切换标签页、选「初中」并保存、保存后引擎状态切换、重开回显且不回显 Key、回显已保存难度、恢复默认含难度回到「不限」、快照恢复）→ 分批懒翻译（停止 / 哨兵继续 / 滚动续翻 / 朗读自动续翻，见上段）→ 样例文章（缓存命中）骨架屏 → 翻译完成 → 阅读历史弹窗（品牌按钮打开、当前文章第一、关闭、点当前条目保持页面）→ 点击查词（词典释义、音标、来源行「离线词典 · 高中 / 托福」、3 条词典例句与「离线词典 · 可朗读 · 点 ☆ 收藏」）→ 单词高亮 → 换一批（词典例句用尽后由对话模型续写 2 条，词典释义 / 音标 / 来源行保留，校验不复用原文）→ 例句播放/播完复位 → 收藏例句 → 加入生词本 → 生词本抽屉（生词 / 收藏例句两个标签页、方向键切换）→ 收藏页不含原文 → 取消收藏与再从生词条目收藏 → **词汇分类学习**（按钮徽标 21、模态与 `closedby`、四个标签页初始状态、统计 21 / 41 / 35、41 组默认展开前 2 组、`summary` 内无标题、展开第三组、角色筛选、标记已掌握与 `localStorage`、从分类面板加入 / 移出生词本并校验语境句、定位译文行并关闭面板、方向键 / `Home` / `End` 切换标签页、词库 375 项、按单词与中文释义搜索、后缀筛选、词库内掌握切换、闪卡显示答案 / 认识了 / 再想想、小测作答 / 反馈 / 下一题 / 累计统计 / 重置、关闭按钮回焦、`Esc` 与点外关闭）→ 长按查词 → `Esc` 关闭并清高亮 → 点页面空白处与点正文里非英文的文字都能关闭单词卡（点另一个英文词则切换）→ 单词卡的词根词缀拆解（`divided → divide`）→ 屈折词卡（`starkly → 原形 stark · 托福`、短语 `stark effect`、词典批次，换一批翻到下一批 3 条）→ 一键阅读 → 行高亮 → 停止 → 换音色（打开自定义音色菜单、确认在视口内且当前音色带勾、点 Edwin 后菜单关闭且按钮显示 Edwin）→ 停止翻译 → 返回首页后分类状态复位 → 深色 → 移动端点词（词典数据）与生词本 / 收藏例句抽屉、移动端词汇分类抽屉与词库、移动端模型设置抽屉、移动端阅读历史抽屉（两次点击清空 → 空状态）、移动端朗读栏单行且滚动后仍保持约 55px、移动端音色菜单在屏内打开且 `Esc` 关闭、移动端单词卡头部 × 在正文滚动后位置不变、点空白关闭单词卡 → 英文原文页，并断言控制台无报错。
-测试开始时会清掉浏览器里的分类掌握记录与小测统计（`shiye-classify-mastered`、`shiye-classify-quiz`），快照 `GET /api/settings` 并在结束时原样恢复（不会发送 `clearKey`、不会覆盖已保存的 API Key）；同时会清空生词本与收藏例句，结束时会留下一个查过的词（`disappointment`）和它的一条收藏例句作为演示；不需要可直接在生词本里删掉。
+测试开始时会清掉浏览器里的分类掌握记录与小测统计（`shiye-classify-mastered`、`shiye-classify-quiz`）和 IndexedDB 书库（`shiye-books`），快照 `GET /api/settings` 并在结束时原样恢复（不会发送 `clearKey`、不会覆盖已保存的 API Key）；同时会清空生词本与收藏例句，结束时会留下一个查过的词（`disappointment`）和它的一条收藏例句作为演示；不需要可直接在生词本里删掉。
+
+电子书段（桌面 17 项 + 移动 15 项，共用 `tests/epub-fixture.mjs` 生成的《The Little Garden》两章 EPUB）：空书架与计数、导入后的标题 / 作者 / 格式 / 大小 / 状态行、`foliate-view` 渲染正文与 `?book=`、目录计数 2、`<script>` / `onclick` 被清掉、深色 → 浅色 → 深色实时主题、书页里点 `recent` 弹出离线词典词卡且卡片按 iframe 偏移定位在词下方、目录两章并跳转 Chapter Two、下一页 / 上一页、进度滑块跳到 0.5 后 `ArrowRight` 翻页、返回书架显示 `已读 N% · 章节名` 并清掉 `?book=`、重开恢复到保存位置、删除回空态、关闭回首页；移动段另断言 390 px 下顶栏五按钮仅图标一行、书架底部抽屉高度（≥75vh）与面板高度、阅读舞台 / 上下页 / 滑块在视口内、书页点词词卡在视口内且横向覆盖单词、删除与关闭。
 
 ## 已知限制
 
@@ -319,6 +332,7 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 - 分类结果、掌握状态与小测统计都只在本机浏览器（分类结果不落盘，掌握状态与小测统计存 `localStorage`），换浏览器或清站点数据后需重新标记。
 - 阅读历史只保存在本机（`reader/data/history.json`，App 里是 SQLite 的 `history` 表），没有多端同步；最多保留 100 条，同一链接只留一条；清空历史不会删译文缓存，反之清缓存也不影响历史。
 - 订阅只保存在本机（`reader/data/subscriptions.json`，App 里是 SQLite `settings` 表的 `subscriptions` 键），没有多端同步，也不自动定时刷新（打开 App / 服务不会在后台拉取，只在点「刷新」或「刷新全部」时联网）；每个源最多 50 条，只保存标题、链接、摘要（纯文本、≤280 字）、作者、时间，不预存正文——点开条目时才抓正文并翻译。只支持 RSS / Atom / RDF / JSON Feed；被反爬拦截的站点（403 / 429 / 503）或连不上的站点会给出原因，页面上的 `<link>` 失效时会多花约 10 s 超时后才去试常见路径。界面没有「全部已读」按钮（接口支持）。docsify 目录只读站点根目录的侧栏文件，不递归子目录的 `_sidebar.md`；目录只在读取时生成，侧栏取不到就不显示按钮。
+- 电子书库存在浏览器 IndexedDB（`shiye-books`），没有服务端备份与多端同步，清除站点数据或卸载 App 会一起删掉；只支持 foliate-js 能解析的格式（EPUB / MOBI / AZW3 / FB2 / CBZ 等），不支持 PDF、加密 DRM 电子书与书内图片放大 / 批注；书页内只有查词（离线词典 / 词根词缀 / 生词本 / 例句），暂无逐行中英对照与朗读；进度按 foliate 的 CFI / 百分比记录，换字号或窗口尺寸后可能落在附近段落；iOS 16.6 不支持 CSS Custom Highlight API，书页里查词不高亮单词（单词卡照常弹出）。
 
 ## 目录
 
@@ -337,7 +351,7 @@ node reader/tests/browser-test.mjs   # 无头 Chrome：完整用户流程（含�
 - `lib/translate.js` — Hunyuan-MT prompt、批量、重试、逐行兜底、模型选择、通用 `generate`（支持 `think`/`format`）、OpenAI 兼容 `generateOpenAi`（四种关闭思考参数自动探测并记忆、SSE 流式解析）、错误分类与可用性判断
 - `lib/words.js` — 单词规范化、查词（离线词典优先，未收录按 provider 走 Hunyuan-MT 或 OpenAI 兼容翻译模型）、对话模型选择、例句（离线词典例句优先，用尽后由对话模型续写）prompt 与 JSON 解析、例句不复用原文的过滤与重试、生词本与收藏例句读写
 - `lib/tts.js` — 复用 mesm-tts 引擎，WAV 编码，音色表
-- `public/` — `index.html` / `style.css` / `app.js`（零依赖，原生 ES 模块）
+- `public/` — `index.html` / `style.css` / `app.js`（零依赖，原生 ES 模块）；`books.js`（电子书书库与阅读逻辑）；`vendor/foliate-js/`（foliate-js 及自带的 zip.js、fflate.js、LICENSE，MIT / BSD-3-Clause）
 - `data/` — 运行时数据：`settings.json`（模型来源，API Key 仅存于此）、`words.json`（查词/例句缓存）、`vocab.json`（生词本）、`favorites.json`（收藏例句，不含原文）、`history.json`（阅读历史）、`subscriptions.json`（订阅源与条目）；`cigen/`（词根词缀原始数据 `roots_affixes.json`、`LICENSE`、`SOURCE.md`，只读）；`ev/`（离线词典：`raw/*.jsonl` 7 个词库原始文件、`dict.json` 合并清洗结果、`LICENSE`、`UPSTREAM-README.md`、`SOURCE.md`）
-- `test-extract.mjs`、`test-server.mjs`、`tests/browser-test.mjs` — 抓取管线单元 / 夹具测试、冒烟与端到端测试
+- `test-extract.mjs`、`test-server.mjs`、`tests/browser-test.mjs` — 抓取管线单元 / 夹具测试、冒烟与端到端测试；`tests/epub-fixture.mjs` 是桌面与 App 测试共用的 EPUB 夹具（store-only ZIP + CRC32 生成《The Little Garden》两章，含脚本 / `onclick` 清洗断言）
 - `out/` — 测试产物（样例文档、TTS 样例、截图；`09-word-card`、`09b-word-card-roots`、`09c-word-card-dictionary`、`10-vocab`、`11-word-card-mobile`、`12-vocab-mobile`、`13-favorites`、`14-favorites-mobile` 为查词（`09` 词典释义 + 模型续写例句，`09b` 词根词缀拆解，`09c` 屈折词卡：原形 / 短语 / 词典例句）、生词本与收藏例句；`15-settings-ollama`、`16-settings-openai`、`16b-settings-openai-thinking`、`17-hero-openai`、`18-settings-mobile` 为模型设置，其中 `16b` 为滚动到底部的关闭思考 / 流式输出选项；`19-classify-article`、`20-classify-library`、`21-classify-flash`、`22-classify-quiz`、`23-classify-mobile`、`24-classify-library-mobile` 为词汇分类学习的四个标签页与移动端抽屉）

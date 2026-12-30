@@ -55,6 +55,8 @@ console.log(`bundle: dist/app.bundle.js  ${kb(statSync(join(DIST, 'app.bundle.js
 /* ---------- 2. page ---------- */
 
 for (const f of ['style.css', 'favicon.svg']) cpSync(need(join(READER, 'public', f)), join(DIST, f))
+// vendored foliate-js (MIT) for e-books, plus its vendored zip.js (BSD-3-Clause) and fflate (MIT)
+cpSync(need(join(READER, 'public', 'vendor', 'foliate-js')), join(DIST, 'vendor', 'foliate-js'), { recursive: true })
 const html = readFileSync(need(join(READER, 'public', 'index.html')), 'utf8')
 if (!html.includes('src="/app.js"')) throw new Error('reader/public/index.html: entry <script src="/app.js"> not found')
 writeFileSync(join(DIST, 'index.html'), html.replace('src="/app.js"', 'src="/app.bundle.js"'))
@@ -110,6 +112,9 @@ Article extraction  app.bundle.js (webxtract, browser build)
 Feed parsing        app.bundle.js (feedsmith)
   feedsmith 3.1.0 — MIT — https://github.com/macieklamberski/feedsmith
   bundled with it: entities 7.0.1 — BSD-2-Clause — https://github.com/fb55/entities; fast-xml-parser 5.12.2 — MIT — https://github.com/NaturalIntelligence/fast-xml-parser; strnum — MIT — https://github.com/NaturalIntelligence/strnum
+E-book rendering    vendor/foliate-js (foliate-js)
+  foliate-js — MIT — https://github.com/johnfactotum/foliate-js
+  bundled with it: zip.js — BSD-3-Clause — https://github.com/gildas-lormeau/zip.js; fflate — MIT — https://github.com/101arrowz/fflate
 Text to speech      tts/ (mesm-tts web engines: pdn v3, Phonon pv, misaki-lite front end)
   mesm-tts — see ../mesm-tts/README and licenses
 NeuTTS Mini 1       native TTS voices Amelia, Oscar, Wei, Mei, Hao (Android: assets/neutts/ + libneutts.so + libneuttsjni.so; iOS: App neutts/ + NeuTTS.framework)

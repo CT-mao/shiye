@@ -10,6 +10,7 @@ import { createServer } from 'node:http'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BOOK_EPUB_B64 } from '../reader/tests/epub-fixture.mjs'
 
 const APP = dirname(fileURLToPath(import.meta.url))
 const SHOTS = join(APP, 'out', 'device')
@@ -422,11 +423,14 @@ ok(
 const topIcons = await evaluate(`(() => {
   const text = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('vocab-count'))).map((n) => n.textContent.trim()).join('')
   const subs = document.getElementById('subs-btn')
+  const books = document.getElementById('books-btn')
   const vocab = document.getElementById('vocab-btn')
   const r = (el) => el.getBoundingClientRect()
-  const ids = ['settings-btn', 'subs-btn', 'vocab-btn', 'theme-toggle']
+  const ids = ['settings-btn', 'subs-btn', 'books-btn', 'vocab-btn', 'theme-toggle']
   return {
-    subsText: text(subs), vocabText: text(vocab), vocabIcons: vocab.querySelectorAll('svg').length,
+    subsText: text(subs), booksText: text(books), vocabText: text(vocab),
+    booksIcons: books.querySelectorAll('svg').length, vocabIcons: vocab.querySelectorAll('svg').length,
+    booksLabel: books.getAttribute('aria-label'),
     sameRow: new Set(ids.map((id) => Math.round(r(document.getElementById(id)).top))).size === 1,
     widths: ids.map((id) => Math.round(r(document.getElementById(id)).width)),
     actionsRight: Math.round(r(document.querySelector('.topbar-actions')).right),
@@ -435,9 +439,9 @@ const topIcons = await evaluate(`(() => {
 })()`)
 console.log('  top bar:', JSON.stringify(topIcons))
 ok(
-  topIcons.subsText === '' && topIcons.vocabText === '' && topIcons.vocabIcons === 1 && topIcons.sameRow &&
-    topIcons.widths.every((w) => w >= 38) && topIcons.actionsRight <= topIcons.vw,
-  'top bar: subscriptions and vocabulary are icon-only, one row, nothing clipped',
+  topIcons.subsText === '' && topIcons.booksText === '' && topIcons.vocabText === '' && topIcons.booksIcons === 1 && topIcons.vocabIcons === 1 &&
+    topIcons.booksLabel && topIcons.sameRow && topIcons.widths.every((w) => w >= 38) && topIcons.actionsRight <= topIcons.vw,
+  'top bar: subscriptions, e-books and vocabulary are icon-only, one row, nothing clipped',
   `${topIcons.widths.join('x')} · right ${topIcons.actionsRight}/${topIcons.vw}`,
 )
 await shot('03b-history')
@@ -865,6 +869,208 @@ await shot('07-playing')
 await clickSelector('#play-btn')
 await sleep(500)
 ok((await status()).includes('已停止朗读'), 'playback stopped', await status())
+
+/* ---------- 6b. e-books: IndexedDB shelf, bundled foliate-js reader, offline dictionary lookup ---------- */
+
+const BOOK_TITLE = 'The Little Garden'
+await clickSelector('#books-btn')
+const devShelf = await waitFor(`(() => {
+  const d = document.getElementById('books-dialog')
+  if (!d.open) return null
+  const e = document.getElementById('books-empty')
+  if (e.hidden || e.innerText === '正在读取书架…') return null
+  const r = d.getBoundingClientRect()
+  const panel = document.getElementById('books-panel').getBoundingClientRect()
+  return {
+    items: document.querySelectorAll('#books-list .book-item').length,
+    left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom), height: Math.round(r.height),
+    panelHeight: Math.round(panel.height), vw: document.documentElement.clientWidth, vh: window.innerHeight,
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+  }
+})()`, 8000)
+console.log('  device books shelf:', JSON.stringify(devShelf))
+ok(
+  devShelf && devShelf.left >= 0 && devShelf.right <= devShelf.vw + 0.5 && devShelf.bottom <= devShelf.vh + 0.5 && !devShelf.overflow &&
+    devShelf.height >= devShelf.vh * 0.75 && devShelf.panelHeight >= 150,
+  'device: the e-book shelf opens as a tall bottom sheet',
+  JSON.stringify(devShelf),
+)
+const booksBefore = await evaluate(`[...document.querySelectorAll('#books-list .book-item .history-item-title')].map((x) => x.innerText)`)
+await evaluate(`(() => {
+  const bin = atob(${JSON.stringify(BOOK_EPUB_B64)})
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  const dt = new DataTransfer()
+  dt.items.add(new File([bytes], 'little-garden.epub', { type: 'application/epub+zip' }))
+  const input = document.getElementById('books-file')
+  input.files = dt.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+})()`)
+const devListed = await waitFor(`(() => {
+  const item = [...document.querySelectorAll('#books-list .book-item')].find((x) => x.querySelector('.history-item-title').innerText === ${JSON.stringify(BOOK_TITLE)})
+  if (!item) return null
+  return {
+    meta: item.querySelector('.history-item-meta').innerText,
+    status: document.getElementById('books-status').innerText,
+    total: document.querySelectorAll('#books-list .book-item').length,
+  }
+})()`, 15000)
+console.log('  device book imported:', JSON.stringify(devListed))
+ok(
+  devListed && /Ada Writer/.test(devListed.meta) && /EPUB/.test(devListed.meta) && /已导入 1 本电子书/.test(devListed.status) && devListed.total === booksBefore.length + 1,
+  'device: importing an EPUB stores it in IndexedDB with its metadata',
+  JSON.stringify(devListed),
+)
+const devBookId = await evaluate(`(() => {
+  const item = [...document.querySelectorAll('#books-list .book-item')].find((x) => x.querySelector('.history-item-title').innerText === ${JSON.stringify(BOOK_TITLE)})
+  return item?.dataset.book || ''
+})()`)
+await clickSelector('#books-list .book-item[data-book="' + devBookId + '"] .history-open')
+const devBook = await waitFor(`(() => {
+  if (document.getElementById('view-book').hidden) return null
+  const v = document.querySelector('#book-stage foliate-view')
+  if (!v || !v.book || !document.getElementById('book-loading').hidden) return null
+  const c = v.renderer?.getContents?.()[0]
+  const text = c?.doc?.body?.innerText || ''
+  if (text.length < 200) return null
+  const stage = document.getElementById('book-stage').getBoundingClientRect()
+  const prev = document.getElementById('book-prev').getBoundingClientRect()
+  const next = document.getElementById('book-next').getBoundingClientRect()
+  const slider = document.getElementById('book-progress').getBoundingClientRect()
+  return {
+    title: document.getElementById('book-title').innerText,
+    toc: !document.getElementById('book-toc-btn').hidden,
+    tocCount: document.getElementById('book-toc-count').innerText,
+    dialogClosed: !document.getElementById('books-dialog').open,
+    query: location.search,
+    len: text.length,
+    script: Boolean(window.__bookScriptRan),
+    scriptTags: c.doc.querySelectorAll('script').length,
+    onclick: c.doc.querySelector('p')?.hasAttribute('onclick') || false,
+    stage: { left: Math.round(stage.left), right: Math.round(stage.right), height: Math.round(stage.height) },
+    prevLeft: Math.round(prev.left), nextRight: Math.round(next.right), sliderWidth: Math.round(slider.width),
+    vw: document.documentElement.clientWidth,
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+  }
+})()`, 20000)
+console.log('  device book opened:', JSON.stringify(devBook))
+ok(
+  devBook && devBook.title === BOOK_TITLE && devBook.toc && devBook.tocCount === '2' && devBook.dialogClosed && /^\?book=/.test(devBook.query),
+  'device: the bundled foliate-js renders the EPUB with title, table of contents and ?book= in the URL',
+  JSON.stringify({ title: devBook?.title, toc: devBook?.tocCount, query: devBook?.query }),
+)
+ok(
+  devBook && !devBook.script && devBook.scriptTags === 0 && !devBook.onclick,
+  'device: scripts and inline event handlers are stripped from book markup',
+  JSON.stringify({ script: devBook?.script, tags: devBook?.scriptTags, onclick: devBook?.onclick }),
+)
+ok(
+  devBook && !devBook.overflow && devBook.stage.left >= 0 && devBook.stage.right <= devBook.vw + 0.5 && devBook.stage.height >= 280 &&
+    devBook.prevLeft >= 0 && devBook.nextRight <= devBook.vw + 0.5 && devBook.sliderWidth >= 60,
+  'device: the e-book reader fits the phone (stage, page buttons and progress slider inside the viewport)',
+  JSON.stringify({ stage: devBook?.stage, prevLeft: devBook?.prevLeft, nextRight: devBook?.nextRight, slider: devBook?.sliderWidth }),
+)
+await shot('07b-book')
+
+const devWord = await evaluate(`(() => {
+  const v = document.querySelector('#book-stage foliate-view')
+  const doc = v.renderer.getContents()[0].doc
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+  let node
+  while ((node = walker.nextNode())) {
+    const m = /\\brecent\\b/i.exec(node.textContent)
+    if (!m) continue
+    const r = doc.createRange()
+    r.setStart(node, m.index)
+    r.setEnd(node, m.index + m[0].length)
+    const rr = r.getBoundingClientRect()
+    const fr = doc.defaultView.frameElement.getBoundingClientRect()
+    const x = rr.left + rr.width / 2 + fr.left
+    const y = rr.top + rr.height / 2 + fr.top
+    if (y < 80 || y > innerHeight - 80) continue
+    return { x, y }
+  }
+  return null
+})()`)
+ok(!!devWord, 'device: found a dictionary word inside the rendered book page', JSON.stringify(devWord))
+if (devWord) {
+  await clickAt(devWord.x, devWord.y)
+  const devCard = await waitFor(`(() => {
+    const p = document.getElementById('word-pop')
+    if (!(p.matches(':popover-open') || p.classList.contains('is-open'))) return null
+    const m = document.getElementById('wp-meaning').innerText.trim()
+    const source = document.getElementById('wp-source').innerText.trim()
+    if (!m || m.includes('查询中') || !source) return null
+    const r = p.getBoundingClientRect()
+    return {
+      word: document.getElementById('wp-word').innerText, source,
+      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+      vw: document.documentElement.clientWidth, vh: window.innerHeight,
+    }
+  })()`, 15000)
+  console.log('  device book word card:', JSON.stringify(devCard))
+  ok(
+    devCard && devCard.word.toLowerCase() === 'recent' && /离线词典/.test(devCard.source) &&
+      devCard.left >= 0 && devCard.right <= devCard.vw + 0.5 && devCard.top >= 0 && devCard.bottom <= devCard.vh + 0.5 &&
+      devCard.left <= devWord.x && devWord.x <= devCard.right,
+    'device: tapping a word in the book opens the word card (offline dictionary) next to the word inside the viewport',
+    JSON.stringify(devCard),
+  )
+  await evaluate(`document.getElementById('wp-close').click()`)
+  await sleep(200)
+}
+
+await clickSelector('#book-toc-btn')
+const devToc = await waitFor(`(() => {
+  const d = document.getElementById('book-toc-dialog')
+  if (!d.open) return null
+  const items = [...d.querySelectorAll('#book-toc-list .nav-open')].map((b) => b.innerText)
+  return items.length ? items : null
+})()`, 5000)
+ok(devToc && devToc.join('|') === 'Chapter One|Chapter Two', 'device: the contents dialog lists both chapters', JSON.stringify(devToc))
+await clickSelector('#book-toc-list .nav-item:nth-child(2) .nav-open')
+const devCh2 = await waitFor(`(() => {
+  const v = document.querySelector('#book-stage foliate-view')
+  const t = v.renderer.getContents()[0]?.doc?.body?.innerText || ''
+  return !document.getElementById('book-toc-dialog').open && t.includes('Second chapter begins') ? t.slice(0, 50) : null
+})()`, 10000)
+ok(!!devCh2, 'device: picking a chapter in the contents jumps to it', String(devCh2))
+const devBefore = await evaluate(`Number(document.getElementById('book-progress').value)`)
+await clickSelector('#book-next')
+const devNext = await waitFor(`(() => { const v = Number(document.getElementById('book-progress').value); return v > ${devBefore} ? v : null })()`, 5000)
+ok(!!devNext, 'device: the next-page button turns the page and updates progress', `${devBefore} → ${devNext}`)
+await clickSelector('#book-back')
+const devShelfBack = await waitFor(`(() => {
+  const d = document.getElementById('books-dialog')
+  if (!d.open || !document.getElementById('view-book').hidden) return null
+  const item = document.querySelector('#books-list .book-item[data-book="' + ${JSON.stringify(devBookId)} + '"]')
+  if (!item) return null
+  return { meta: item.querySelector('.history-item-meta').innerText, query: location.search, hero: !document.getElementById('view-hero').hidden }
+})()`, 8000)
+console.log('  device shelf after back:', JSON.stringify(devShelfBack))
+ok(devShelfBack && devShelfBack.hero && devShelfBack.query === '' && /已读/.test(devShelfBack.meta), 'device: back saves progress, returns to the shelf and clears ?book=', JSON.stringify(devShelfBack))
+
+await clickSelector('#books-list .book-item[data-book="' + devBookId + '"] .history-open')
+const devReopened = await waitFor(`(() => {
+  if (document.getElementById('view-book').hidden) return null
+  const v = document.querySelector('#book-stage foliate-view')
+  if (!v || !v.book || !document.getElementById('book-loading').hidden) return null
+  const c = v.renderer?.getContents?.()[0]
+  if (!c) return null
+  return { pct: Number(document.getElementById('book-progress').value), percent: document.getElementById('book-percent').innerText }
+})()`, 15000)
+ok(devReopened && devReopened.pct > 0.3, 'device: reopening restores the saved position from IndexedDB', JSON.stringify(devReopened))
+await clickSelector('#book-back')
+await waitFor(`document.getElementById('books-dialog')?.open && document.querySelectorAll('#books-list .book-item[data-book="' + ${JSON.stringify(devBookId)} + '"]').length === 1`, 8000)
+await clickSelector('#books-list .book-item[data-book="' + devBookId + '"] .history-remove')
+const devGone = await waitFor(`(() => {
+  const left = [...document.querySelectorAll('#books-list .book-item .history-item-title')].map((x) => x.innerText)
+  return left.length === ${booksBefore.length} && !left.includes(${JSON.stringify(BOOK_TITLE)}) ? left : null
+})()`, 8000)
+ok(!!devGone, 'device: deleting removes only the test book from the shelf', JSON.stringify(devGone))
+await clickSelector('#books-close')
+await sleep(250)
+ok(!(await evaluate(`document.getElementById('books-dialog').open`)) && !(await evaluate(`document.getElementById('view-hero').hidden`)), 'device: the shelf dialog closes back to the hero')
 
 /* ---------- 7. persistence across a restart (SQLite) ---------- */
 

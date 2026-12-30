@@ -10,6 +10,7 @@ import { createServer } from 'node:http'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { BOOK_EPUB_B64 } from '../reader/tests/epub-fixture.mjs'
 
 const APP = dirname(fileURLToPath(import.meta.url))
 const DIST = join(APP, 'dist')
@@ -762,11 +763,13 @@ const mTop = await evaluate(`(() => {
   const rect = (el) => { const r = el.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) } }
   const text = (el) => [...el.childNodes].filter((n) => n.nodeType === 3 || (n.nodeType === 1 && !n.classList.contains('vocab-count'))).map((n) => n.textContent.trim()).join('')
   const subs = document.getElementById('subs-btn')
+  const books = document.getElementById('books-btn')
   const vocab = document.getElementById('vocab-btn')
-  const buttons = ['settings-btn', 'subs-btn', 'vocab-btn', 'theme-toggle'].map((id) => ({ id, ...rect(document.getElementById(id)) }))
+  const buttons = ['settings-btn', 'subs-btn', 'books-btn', 'vocab-btn', 'theme-toggle'].map((id) => ({ id, ...rect(document.getElementById(id)) }))
   return {
-    subsText: text(subs), vocabText: text(vocab),
-    subsLabel: subs.getAttribute('aria-label'), vocabLabel: vocab.getAttribute('aria-label'),
+    subsText: text(subs), booksText: text(books), vocabText: text(vocab),
+    booksIcons: books.querySelectorAll('svg').length, vocabIcons: vocab.querySelectorAll('svg').length,
+    subsLabel: subs.getAttribute('aria-label'), booksLabel: books.getAttribute('aria-label'), vocabLabel: vocab.getAttribute('aria-label'),
     buttons, sameRow: new Set(buttons.map((b) => b.top)).size === 1,
     brand: rect(document.getElementById('brand-btn')),
     actionsRight: Math.round(document.querySelector('.topbar-actions').getBoundingClientRect().right),
@@ -776,10 +779,11 @@ const mTop = await evaluate(`(() => {
 })()`)
 console.log('  phone top bar:', JSON.stringify(mTop))
 ok(
-  mTop.subsText === '' && mTop.vocabText === '' && mTop.subsLabel && mTop.vocabLabel && mTop.sameRow &&
+  mTop.subsText === '' && mTop.booksText === '' && mTop.vocabText === '' && mTop.booksIcons === 1 && mTop.vocabIcons === 1 &&
+    mTop.subsLabel && mTop.booksLabel && mTop.vocabLabel && mTop.sameRow &&
     mTop.buttons.every((b) => b.width >= 38 && b.height >= 38 && b.left >= 0 && b.right <= mTop.vw) &&
     mTop.actionsRight <= mTop.vw && mTop.brand.right < mTop.buttons[0].left && !mTop.overflow,
-  'phone: the top bar is icon-only for subscriptions and vocabulary, one row, nothing clipped',
+  'phone: the top bar is icon-only for subscriptions, e-books and vocabulary, one row, nothing clipped',
   `${mTop.buttons.map((b) => b.width + 'x' + b.height).join(' ')} · brand ${mTop.brand.width}px`,
 )
 await shot('app-09-phone-topbar')
@@ -832,6 +836,208 @@ ok(mHist.height >= mHist.vh * 0.6 && mHist.top >= 0 && mHist.bottom <= mHist.vh 
 await shot('app-10-history-mobile')
 await clickSelector('#history-close')
 await sleep(200)
+
+/* ---------- 7f. e-books: IndexedDB shelf, foliate-js reader, word lookup (bundled vendor/foliate-js) ---------- */
+
+await evaluate(`new Promise((r) => { const q = indexedDB.deleteDatabase('shiye-books'); q.onsuccess = q.onerror = q.onblocked = () => r(true) })`)
+await clickSelector('#books-btn')
+const appShelf = await waitFor(`(() => {
+  const d = document.getElementById('books-dialog')
+  if (!d.open) return null
+  const e = document.getElementById('books-empty')
+  if (e.hidden || e.innerText === '正在读取书架…') return null
+  const r = d.getBoundingClientRect()
+  const panel = document.getElementById('books-panel').getBoundingClientRect()
+  return {
+    empty: e.innerText, items: document.querySelectorAll('#books-list .book-item').length,
+    left: Math.round(r.left), right: Math.round(r.right), bottom: Math.round(r.bottom), height: Math.round(r.height),
+    panelHeight: Math.round(panel.height), vw: document.documentElement.clientWidth, vh: window.innerHeight,
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+  }
+})()`, 8000)
+console.log('  app books shelf:', JSON.stringify(appShelf))
+ok(
+  appShelf && appShelf.items === 0 && /还没有电子书/.test(appShelf.empty) && appShelf.left >= 0 && appShelf.right <= 390.5 &&
+    appShelf.bottom <= appShelf.vh + 0.5 && appShelf.height >= appShelf.vh * 0.75 && appShelf.panelHeight >= 150 && !appShelf.overflow,
+  'app: the e-book shelf opens as a tall bottom sheet with an empty state',
+  JSON.stringify(appShelf),
+)
+await shot('app-11-books-shelf')
+
+await evaluate(`(() => {
+  const bin = atob(${JSON.stringify(BOOK_EPUB_B64)})
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  const dt = new DataTransfer()
+  dt.items.add(new File([bytes], 'little-garden.epub', { type: 'application/epub+zip' }))
+  const input = document.getElementById('books-file')
+  input.files = dt.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+})()`)
+const appListed = await waitFor(`(() => {
+  const item = document.querySelector('#books-list .book-item')
+  if (!item) return null
+  return {
+    title: item.querySelector('.history-item-title').innerText,
+    meta: item.querySelector('.history-item-meta').innerText,
+    status: document.getElementById('books-status').innerText,
+  }
+})()`, 15000)
+console.log('  app book imported:', JSON.stringify(appListed))
+ok(
+  appListed && appListed.title === 'The Little Garden' && /Ada Writer/.test(appListed.meta) && /EPUB/.test(appListed.meta) && /已导入 1 本电子书/.test(appListed.status),
+  'app: importing an EPUB stores it in IndexedDB with its metadata',
+  JSON.stringify(appListed),
+)
+
+await clickSelector('#books-list .book-item .history-open')
+const appBook = await waitFor(`(() => {
+  if (document.getElementById('view-book').hidden) return null
+  const v = document.querySelector('#book-stage foliate-view')
+  if (!v || !v.book || !document.getElementById('book-loading').hidden) return null
+  const c = v.renderer?.getContents?.()[0]
+  const text = c?.doc?.body?.innerText || ''
+  if (text.length < 200) return null
+  const stage = document.getElementById('book-stage').getBoundingClientRect()
+  const prev = document.getElementById('book-prev').getBoundingClientRect()
+  const next = document.getElementById('book-next').getBoundingClientRect()
+  const slider = document.getElementById('book-progress').getBoundingClientRect()
+  return {
+    title: document.getElementById('book-title').innerText,
+    meta: document.getElementById('book-meta').innerText,
+    toc: !document.getElementById('book-toc-btn').hidden,
+    tocCount: document.getElementById('book-toc-count').innerText,
+    dialogClosed: !document.getElementById('books-dialog').open,
+    query: location.search,
+    len: text.length,
+    script: Boolean(window.__bookScriptRan),
+    scriptTags: c.doc.querySelectorAll('script').length,
+    onclick: c.doc.querySelector('p')?.hasAttribute('onclick') || false,
+    stage: { left: Math.round(stage.left), right: Math.round(stage.right), height: Math.round(stage.height) },
+    prevLeft: Math.round(prev.left), nextRight: Math.round(next.right), sliderWidth: Math.round(slider.width),
+    vw: document.documentElement.clientWidth,
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+  }
+})()`, 20000)
+console.log('  app book opened:', JSON.stringify(appBook))
+ok(
+  appBook && appBook.title === 'The Little Garden' && /Ada Writer/.test(appBook.meta) && appBook.toc && appBook.tocCount === '2' &&
+    appBook.dialogClosed && /^\?book=/.test(appBook.query),
+  'app: the bundled foliate-js renders the EPUB with title, table of contents and ?book= in the URL',
+  JSON.stringify({ title: appBook?.title, toc: appBook?.tocCount, query: appBook?.query }),
+)
+ok(
+  appBook && !appBook.script && appBook.scriptTags === 0 && !appBook.onclick,
+  'app: scripts and inline event handlers are stripped from book markup',
+  JSON.stringify({ script: appBook?.script, tags: appBook?.scriptTags, onclick: appBook?.onclick }),
+)
+ok(
+  appBook && !appBook.overflow && appBook.stage.left >= 0 && appBook.stage.right <= appBook.vw + 0.5 && appBook.stage.height >= 280 &&
+    appBook.prevLeft >= 0 && appBook.nextRight <= appBook.vw + 0.5 && appBook.sliderWidth >= 60,
+  'app: the e-book reader fits the phone (stage, page buttons and progress slider inside the viewport)',
+  JSON.stringify({ stage: appBook?.stage, prevLeft: appBook?.prevLeft, nextRight: appBook?.nextRight, slider: appBook?.sliderWidth }),
+)
+await shot('app-12-book-phone')
+
+const appBookWord = await evaluate(`(() => {
+  const v = document.querySelector('#book-stage foliate-view')
+  const doc = v.renderer.getContents()[0].doc
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT)
+  let node
+  while ((node = walker.nextNode())) {
+    const m = /\\brecent\\b/i.exec(node.textContent)
+    if (!m) continue
+    const r = doc.createRange()
+    r.setStart(node, m.index)
+    r.setEnd(node, m.index + m[0].length)
+    const rr = r.getBoundingClientRect()
+    const fr = doc.defaultView.frameElement.getBoundingClientRect()
+    const x = rr.left + rr.width / 2 + fr.left
+    const y = rr.top + rr.height / 2 + fr.top
+    if (y < 80 || y > innerHeight - 80) continue
+    return { x, y }
+  }
+  return null
+})()`)
+ok(!!appBookWord, 'app: found a dictionary word inside the rendered book page', JSON.stringify(appBookWord))
+if (appBookWord) {
+  await clickAt(appBookWord.x, appBookWord.y)
+  const appCard = await waitFor(`(() => {
+    const p = document.getElementById('word-pop')
+    if (!(p.matches(':popover-open') || p.classList.contains('is-open'))) return null
+    const m = document.getElementById('wp-meaning').innerText.trim()
+    const source = document.getElementById('wp-source').innerText.trim()
+    if (!m || m.includes('查询中') || !source) return null
+    const r = p.getBoundingClientRect()
+    return {
+      word: document.getElementById('wp-word').innerText, source,
+      left: Math.round(r.left), right: Math.round(r.right), top: Math.round(r.top), bottom: Math.round(r.bottom),
+      vw: document.documentElement.clientWidth, vh: window.innerHeight,
+    }
+  })()`, 15000)
+  console.log('  app book word card:', JSON.stringify(appCard))
+  ok(
+    appCard && appCard.word.toLowerCase() === 'recent' && /离线词典/.test(appCard.source) &&
+      appCard.left >= 0 && appCard.right <= appCard.vw + 0.5 && appCard.top >= 0 && appCard.bottom <= appCard.vh + 0.5 &&
+      appCard.left <= appBookWord.x && appBookWord.x <= appCard.right,
+    'app: tapping a word in the book opens the word card (offline dictionary) next to the word inside the viewport',
+    JSON.stringify(appCard),
+  )
+  await evaluate(`document.getElementById('wp-close').click()`)
+  await sleep(200)
+}
+
+// contents, page turn, progress and back to the shelf
+await clickSelector('#book-toc-btn')
+const appToc = await waitFor(`(() => {
+  const d = document.getElementById('book-toc-dialog')
+  if (!d.open) return null
+  const items = [...d.querySelectorAll('#book-toc-list .nav-open')].map((b) => b.innerText)
+  return items.length ? items : null
+})()`, 5000)
+ok(appToc && appToc.join('|') === 'Chapter One|Chapter Two', 'app: the contents dialog lists both chapters', JSON.stringify(appToc))
+await clickSelector('#book-toc-list .nav-item:nth-child(2) .nav-open')
+const appCh2 = await waitFor(`(() => {
+  const v = document.querySelector('#book-stage foliate-view')
+  const t = v.renderer.getContents()[0]?.doc?.body?.innerText || ''
+  return !document.getElementById('book-toc-dialog').open && t.includes('Second chapter begins') ? t.slice(0, 50) : null
+})()`, 10000)
+ok(!!appCh2, 'app: picking a chapter in the contents jumps to it', String(appCh2))
+const appBefore = await evaluate(`Number(document.getElementById('book-progress').value)`)
+await clickSelector('#book-next')
+const appNext = await waitFor(`(() => { const v = Number(document.getElementById('book-progress').value); return v > ${appBefore} ? v : null })()`, 5000)
+ok(!!appNext, 'app: the next-page button turns the page and updates progress', `${appBefore} → ${appNext}`)
+await clickSelector('#book-back')
+const appShelfBack = await waitFor(`(() => {
+  const d = document.getElementById('books-dialog')
+  if (!d.open || !document.getElementById('view-book').hidden) return null
+  const item = document.querySelector('#books-list .book-item')
+  if (!item) return null
+  return { meta: item.querySelector('.history-item-meta').innerText, query: location.search, hero: !document.getElementById('view-hero').hidden }
+})()`, 8000)
+console.log('  app shelf after back:', JSON.stringify(appShelfBack))
+ok(appShelfBack && appShelfBack.hero && appShelfBack.query === '' && /已读/.test(appShelfBack.meta), 'app: back saves progress, returns to the shelf and clears ?book=', JSON.stringify(appShelfBack))
+
+await clickSelector('#books-list .book-item .history-open')
+const appReopened = await waitFor(`(() => {
+  if (document.getElementById('view-book').hidden) return null
+  const v = document.querySelector('#book-stage foliate-view')
+  if (!v || !v.book || !document.getElementById('book-loading').hidden) return null
+  const c = v.renderer?.getContents?.()[0]
+  if (!c) return null
+  return { pct: Number(document.getElementById('book-progress').value), percent: document.getElementById('book-percent').innerText }
+})()`, 15000)
+ok(appReopened && appReopened.pct > 0.3, 'app: reopening restores the saved position from IndexedDB', JSON.stringify(appReopened))
+await clickSelector('#book-back')
+await waitFor(`document.getElementById('books-dialog')?.open && document.querySelectorAll('#books-list .book-item').length === 1`, 8000)
+await clickSelector('#books-list .book-item .history-remove')
+const appGone = await waitFor(`(() => {
+  const e = document.getElementById('books-empty')
+  return document.querySelectorAll('#books-list .book-item').length === 0 && !e.hidden && e.innerText !== '正在读取书架…' ? e.innerText : null
+})()`, 8000)
+ok(!!appGone && /还没有电子书/.test(appGone), 'app: deleting removes the book from the shelf', String(appGone))
+await clickSelector('#books-close')
+await sleep(250)
 
 /* ---------- 8. errors ---------- */
 

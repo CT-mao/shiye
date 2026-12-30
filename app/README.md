@@ -1,6 +1,6 @@
 ﻿# 拾页 Shiyé · 手机 App（Android / iOS）
 
-把网页版「拾页」（`../reader`）装进手机：输入链接 → 抓取正文 → 翻成英文（**每次只翻 10 行，滚动到已翻部分末尾时自动续翻下一批**，可随时停止并从断点继续）→ 逐行中英对照 → 朗读英文 → 查词 / 例句 / 生词本 / 收藏 → 词根词缀分类学习。**仅自用**，不追求上架、签名与公证。左上角书页图标 / 「拾页 Shiyé」打开阅读历史；设置里分「模型设置」「学习难度」两个标签页。顶栏「订阅」打开 RSS / Atom 订阅（与桌面版同一套前端和逻辑，数据存 SQLite `settings` 表的 `subscriptions` 键）；读 docsify 文档站时标题栏多一个「目录」按钮，按站点 `_sidebar.md` 列出章节。
+把网页版「拾页」（`../reader`）装进手机：输入链接 → 抓取正文 → 翻成英文（**每次只翻 10 行，滚动到已翻部分末尾时自动续翻下一批**，可随时停止并从断点继续）→ 逐行中英对照 → 朗读英文 → 查词 / 例句 / 生词本 / 收藏 → 词根词缀分类学习。**仅自用**，不追求上架、签名与公证。左上角书页图标 / 「拾页 Shiyé」打开阅读历史；设置里分「模型设置」「学习难度」两个标签页。顶栏「订阅」打开 RSS / Atom 订阅（与桌面版同一套前端和逻辑，数据存 SQLite `settings` 表的 `subscriptions` 键）；订阅与生词本之间的书本图标打开**电子书**书架（IndexedDB `shiye-books`，内置 foliate-js 引擎，EPUB / MOBI / AZW3 / FB2 / CBZ，书页里点词可查离线词典、加生词本，进度自动记住）；读 docsify 文档站时标题栏多一个「目录」按钮，按站点 `_sidebar.md` 列出章节。
 
 规划、架构、数据模型与里程碑见 [PLAN.md](PLAN.md)。
 
@@ -25,8 +25,8 @@ app/
 │  └─ ios-prepare.mjs    写 Info.plist（ATS 例外 + 局域网用途）+ 调 make-icons（macOS 上用）
 ├─ native/               NeuTTS Mini 1 的 JNI 封装与说明（Android / iOS 原生语音，见 native/README.md）
 ├─ test-local-api.mjs    Node 测试：本地 API（110 项；桌面服务在线时逐字段比对）
-├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（76 项）
-├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（69 项；开测前快照、结束后还原手机数据）
+├─ test-browser.mjs      headless Chrome 测试：真实 dist/ 全流程（89 项）
+├─ test-device.mjs       真机 / 模拟器测试：经 CDP 驱动已安装的 App（83 项；开测前快照、结束后还原手机数据）
 ├─ dist/                 构建产物 = Capacitor 的 webDir（约 72 MB）
 ├─ android/              cap add android 生成的工程（已做构建所需改动，见下）
 └─ ios/                  cap add ios 生成的工程（App/App/NeuTtsPlugin.swift、Info.plist 与 AppIcon 已备好；SPM 链接由 macOS / CI 上 cap sync 完成）
@@ -45,11 +45,11 @@ app/
 cd app
 npm install          # 已装好可跳过
 npm run build        # 产出 dist/（约 0.3 s）
-npm run test:api     # 109 项
-npm run test:browser # 70 项（需 Ollama 在线；否则会跳过相关用例）
+npm run test:api     # 110 项
+npm run test:browser # 89 项（需 Ollama 在线；否则会跳过相关用例）
 ```
 
-抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别 + docsify 目录），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；订阅的解析 / 发现 / 合并逻辑同样共用 `../reader/lib/feed-core.js`（feedsmith 打进 `dist/app.bundle.js`，不新增运行时依赖），只有存储换成 SQLite 的 `settings` 表。夹具测试在根目录 `node reader/test-extract.mjs`（77 项）。
+抓取与正文抽取管线和桌面版相同（`src/core/extract.js` ↔ `../reader/lib/extract.js`：多候选抽取 + 备选链接 + 移动 UA 重试 + 拦截页识别 + docsify 目录），纯函数直接导入 `../reader/lib/extract-core.js` 打进 bundle，两边行为一致；订阅的解析 / 发现 / 合并逻辑同样共用 `../reader/lib/feed-core.js`（feedsmith 打进 `dist/app.bundle.js`，不新增运行时依赖），只有存储换成 SQLite 的 `settings` 表。电子书复用 `../reader/public/books.js`，`build.mjs` 把 `../reader/public/vendor/foliate-js/` 原样复制到 `dist/vendor/foliate-js/`（`FOLIATE_VIEW = "/vendor/foliate-js/view.js"` 保持为外部动态导入，不打进 `app.bundle.js`），书库与书籍文件存在 WebView 的 IndexedDB `shiye-books`，不走本地 API 与 SQLite；测试夹具 `../reader/tests/epub-fixture.mjs` 两边共用。夹具测试在根目录 `node reader/test-extract.mjs`（77 项）。
 
 ## Android：构建 APK
 
@@ -85,11 +85,11 @@ adb reverse tcp:11434 tcp:11434               # 脚本也会自己再设一次
 npm run test:device                           # 可选：-- --serial=<设备序列号> --no-restart
 ```
 
-脚本（`test-device.mjs`）在电脑上起测试文章（9467，经 `adb reverse` 给手机；除短文章 `/` 外另有 17 行的 `/lazy` 与 `/stop` 两篇长文章），用 Chrome DevTools Protocol 驱动已安装的 App：启动与桥接、离线词典 / 词根、设置弹窗测试连接与保存、学习难度两个标签页（选「初中」保存、回显、重启后保留、切回「不限」）、原生网络栈抓取 + 翻译流、**分批懒翻译**（首批只翻 10 行并停在「继续翻译 · 剩 7 行」、滚到哨兵行后自动续翻直到 `17 行 · 翻译完成`、翻译途中停止后点哨兵行从断点继续）、阅读历史（品牌按钮打开、当前文章第一、点当前条目保持页面）、订阅（打开订阅抽屉、用原生网络栈订阅夹具的 `/feed.xml` 并解析出两条、点条目先标已读再打开文章（缓存命中）、顶栏未读徽标跟随、重启后订阅与已读标记仍在 SQLite）、手机单行朗读栏（播放与音色同一行、滚动后仍约 55px）、音色自定义菜单（分组、在屏内打开、选 Wren 后菜单关闭且按钮更新、再切回 Heart）、单词卡（词典释义、例句、词根、头部 × 在正文滚动后位置不变、点空白关闭）、生词本、收藏、分类、TTS（heart 与 wren 各合成一段 WAV）、NeuTTS 原生合成（`neu-amelia` 英文、`neu-wei` 中文各合成一段 24 kHz WAV，并检查插件状态：5 个音色、遥测关闭）、真实朗读（高亮、静默跳过没有英文文本的中文作者行：无提示不暂停、停止）、强制停止后重启验证 SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、控制台无错误。截图在 `out/device/`。多台设备时用 `--serial=` 或环境变量 `ANDROID_SERIAL` 指定；真机优先于模拟器。
+脚本（`test-device.mjs`）在电脑上起测试文章（9467，经 `adb reverse` 给手机；除短文章 `/` 外另有 17 行的 `/lazy` 与 `/stop` 两篇长文章），用 Chrome DevTools Protocol 驱动已安装的 App：启动与桥接、离线词典 / 词根、设置弹窗测试连接与保存、学习难度两个标签页（选「初中」保存、回显、重启后保留、切回「不限」）、原生网络栈抓取 + 翻译流、**分批懒翻译**（首批只翻 10 行并停在「继续翻译 · 剩 7 行」、滚到哨兵行后自动续翻直到 `17 行 · 翻译完成`、翻译途中停止后点哨兵行从断点继续）、阅读历史（品牌按钮打开、当前文章第一、点当前条目保持页面）、订阅（打开订阅抽屉、用原生网络栈订阅夹具的 `/feed.xml` 并解析出两条、点条目先标已读再打开文章（缓存命中）、顶栏未读徽标跟随、重启后订阅与已读标记仍在 SQLite）、手机单行朗读栏（播放与音色同一行、滚动后仍约 55px）、音色自定义菜单（分组、在屏内打开、选 Wren 后菜单关闭且按钮更新、再切回 Heart）、单词卡（词典释义、例句、词根、头部 × 在正文滚动后位置不变、点空白关闭）、生词本、收藏、分类、TTS（heart 与 wren 各合成一段 WAV）、NeuTTS 原生合成（`neu-amelia` 英文、`neu-wei` 中文各合成一段 24 kHz WAV，并检查插件状态：5 个音色、遥测关闭）、真实朗读（高亮、静默跳过没有英文文本的中文作者行：无提示不暂停、停止）、电子书（书架底部抽屉、注入 EPUB 导入并存入 IndexedDB、内置 foliate-js 渲染并清掉脚本 / `onclick`、`?book=`、舞台与翻页 / 进度控件在视口内、点书页里的词打开离线词典词卡并在视口内、目录跳 Chapter Two、下一页、返回书架保存进度、重开恢复进度、只删除测试书、关闭回首页）、强制停止后重启验证 SQLite 持久化（生词本、收藏、设置、学习难度、阅读历史、译文缓存）、控制台无错误。截图在 `out/device/`。多台设备时用 `--serial=` 或环境变量 `ANDROID_SERIAL` 指定；真机优先于模拟器。
 
 脚本会先清空手机上的生词本与收藏来保证断言稳定，所以**开测前先快照**这些数据（生词本、收藏、学习难度、Ollama 地址、历史条数、订阅数），结束时原样写回并删掉所有测试文章（`http://127.0.0.1:9467/…`）的历史记录与测试订阅源；测试运行期间不要操作手机（按 HOME / 点屏幕会打断断言）。
 
-已验证：Pixel 8（Android 14，WebView 158）64 项全部通过（含 NeuTTS：Amelia 首次加载 0.7 s + 合成 3.2 s 语音 0.26 s，Wei 合成 3.1 s 语音 0.31 s）；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测（模拟器没有 arm64 NeuTTS 库，NeuTTS 三项跳过，音色为 10 个）。
+已验证：Pixel 8（Android 14，WebView 158）69 项全部通过（含 NeuTTS：Amelia 首次加载 0.7 s + 合成 3.2 s 语音 0.26 s，Wei 合成 3.1 s 语音 0.31 s）；新增电子书段 14 项后共 83 项，APK 已重建并安装，待设备重新连接后复测；模拟器（android-36-ext19 x86_64）在早期版本上通过过，之后未再复测（模拟器没有 arm64 NeuTTS 库，NeuTTS 三项跳过，音色为 10 个）。
 
 ### 模拟器
 
@@ -175,9 +175,10 @@ CI 方案：`.github/workflows/ios-ipa.yml`（`macos-15-intel`，`xcodebuild …
 - **SQLite 初始化失败会回退内存存储**（控制台 `[boot] SQLite 初始化失败`），界面照常但重启不保留数据。
 - **真机连 Ollama 需要手动填局域网地址**（不做局域网自动发现）。
 - **订阅不会在后台定时刷新**（打开 App 只读本地已存的条目，联网只发生在点「订阅」「刷新」「刷新全部」时）；每个源最多 50 条，只存标题、链接、摘要、作者、时间，不预存正文；与桌面版一样没有「全部已读」按钮。订阅数据在 SQLite `settings` 表的 `subscriptions` 键（一段 JSON 字符串），清除应用数据会丢。
+- **电子书库在 IndexedDB（`shiye-books`），不在 SQLite**：清除应用数据或卸载会一起删掉，没有服务端备份与多端同步；书页内只有查词（离线词典 / 词根词缀 / 生词本 / 例句），暂无逐行中英对照与朗读；iOS 16.6 不支持 CSS Custom Highlight API，书页里查词不高亮单词（单词卡照常弹出）；`test-device.mjs` 的电子书段会注入并删除自己的测试书，不碰书架上已有的书。
 - **docsify 目录**只在读取 docsify 页面时取站点根目录的 `_sidebar.md`（或自定义名），取不到就不显示「目录」按钮，不影响阅读。
 - 译文缓存不设上限。
 
 ## 许可与署名
 
-打包内容与第三方许可见 `dist/NOTICE.txt`（构建时生成）、`vendor/README.md` 与 `native/README.md`：离线词典 KyleBing/english-vocabulary（BSD-3-Clause）、cigen（MIT）、webxtract（MIT）、feedsmith 3.1.0（MIT，打进了 `app.bundle.js`；依赖 entities 7.0.1 BSD-2-Clause、fast-xml-parser 5.12.2 MIT、strnum MIT）、mesm-tts 引擎、phonemizer（Apache-2.0）/ eSpeak NG（GPL-3.0-or-later）、NeuTTS Mini 1（NeuTTS Open License 1.1，仅 Android；APK 内 `assets/neutts/` 附 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/`）、Capacitor 与 @capacitor-community/sqlite（MIT）。
+打包内容与第三方许可见 `dist/NOTICE.txt`（构建时生成）、`vendor/README.md` 与 `native/README.md`：离线词典 KyleBing/english-vocabulary（BSD-3-Clause）、cigen（MIT）、webxtract（MIT）、feedsmith 3.1.0（MIT，打进了 `app.bundle.js`；依赖 entities 7.0.1 BSD-2-Clause、fast-xml-parser 5.12.2 MIT、strnum MIT）、foliate-js（MIT，随 `dist/vendor/foliate-js/` 原样分发，自带 zip.js BSD-3-Clause 与 fflate MIT，保留 `LICENSE`）、mesm-tts 引擎、phonemizer（Apache-2.0）/ eSpeak NG（GPL-3.0-or-later）、NeuTTS Mini 1（NeuTTS Open License 1.1，仅 Android；APK 内 `assets/neutts/` 附 `LICENSE`、`THIRD_PARTY_NOTICES.md`、`licenses/`）、Capacitor 与 @capacitor-community/sqlite（MIT）。

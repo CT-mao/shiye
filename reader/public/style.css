@@ -3192,6 +3192,143 @@ dialog:modal { overscroll-behavior: contain; }
   .settings-actions #settings-reset { margin-right: auto; }
 }
 
+/* ---------- e-books (shelf dialog + foliate reader) ---------- */
+
+.books-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: min(80vh, 40rem);
+}
+
+.books-import-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  padding: 0.75rem 1.3rem 0.2rem;
+}
+
+.books-import-row .wp-btn { flex: none; min-height: 2.5rem; }
+
+.books-hint {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.books-status {
+  flex: none;
+  margin: 0;
+  padding: 0.3rem 1.3rem;
+  font-size: 0.78rem;
+  color: var(--accent);
+}
+
+.books-status.is-error { color: var(--error); }
+
+.books-panel.is-drop {
+  outline: 2px dashed var(--accent);
+  outline-offset: -6px;
+  border-radius: 12px;
+}
+
+.book {
+  width: min(100% - 2.5rem, 860px);
+  margin: 0 auto;
+  padding: 1.4rem 0 4rem;
+  padding-bottom: calc(4rem + var(--safe-bottom));
+}
+
+.book-top { margin-bottom: 1.1rem; }
+
+.book-head h1 {
+  margin: 0;
+  font-size: clamp(1.5rem, 1.1rem + 1.6vw, 2.1rem);
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.book-head h1:focus { outline: none; }
+
+.book-meta {
+  margin: 0.45rem 0 0;
+  font-size: 0.82rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.book-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0.9rem 0 0.8rem;
+}
+
+.book-nav {
+  flex: none;
+  padding-inline: 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+.book-progress {
+  flex: 1 1 auto;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.book-percent {
+  flex: none;
+  width: 3rem;
+  text-align: right;
+  font-size: 0.8rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.book-stage {
+  position: relative;
+  height: clamp(26rem, calc(100vh - 18rem), 54rem);
+  height: clamp(26rem, calc(100dvh - 18rem), 54rem);
+  min-height: 26rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  overflow: hidden;
+}
+
+#book-view,
+.book-stage foliate-view {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.book-loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 1rem;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+@media (max-width: 720px) {
+  .book { width: min(100% - 1.5rem, 860px); }
+  .book-stage {
+    height: calc(100vh - 20rem);
+    height: calc(100dvh - 20rem);
+    min-height: 20rem;
+    border-radius: 14px;
+  }
+}
+
 /* ---------- responsive ---------- */
 
 @media (max-width: 860px) {
@@ -3302,7 +3439,7 @@ dialog:modal { overscroll-behavior: contain; }
 @media (max-width: 420px) {
   .hero h1 { font-size: 1.95rem; }
   .brand-text span { display: none; }
-  /* Icon-only top bar: keep the four buttons on one row even on 320 px phones. */
+  /* Icon-only top bar: keep the five buttons on one row even on 360 px phones. */
   .topbar { gap: 0.5rem; }
   .topbar-actions { gap: 0.5rem; }
   .line { grid-template-columns: 1.6rem minmax(0, 1fr) 2.1rem; gap: 0 0.55rem; }
