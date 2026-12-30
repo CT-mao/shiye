@@ -922,7 +922,10 @@ function bindVoicePicker() {
     })
     btn.addEventListener('click', () => {
       const open = isVoiceMenuOpen()
-      if (open || wasOpenAtPress) closeVoiceMenu()
+      if (open && state.voiceMenuAnchor !== btn) {
+        closeVoiceMenu()
+        openVoiceMenu(btn)
+      } else if (open || wasOpenAtPress) closeVoiceMenu()
       else openVoiceMenu(btn)
       wasOpenAtPress = false
     })
@@ -4689,20 +4692,30 @@ function bookCss() {
 function bookBlockElements(doc) {
   if (!doc?.body) return []
   const sel = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, dd, dt, figcaption, pre, td, th'
-  const out = []
-  let nodes
+  const pick = (nodes, skipNested) => {
+    const out = []
+    for (const node of nodes) {
+      if (skipNested && node.parentElement?.closest(sel)) continue
+      const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
+      if (!text || !hasEnglish(text)) continue
+      out.push({ node, text })
+    }
+    return out
+  }
+  let out = []
   try {
-    nodes = doc.body.querySelectorAll(sel)
+    out = pick(doc.body.querySelectorAll(sel), true)
   } catch {
     return out
   }
-  for (const node of nodes) {
-    if (node.parentElement?.closest(sel)) continue
-    const text = (node.textContent || '').replace(/\s+/g, ' ').trim()
-    if (!text || !hasEnglish(text)) continue
-    out.push({ node, text })
+  if (out.length) return out
+  // Some EPUBs wrap every paragraph in a plain <div> instead of <p>; fall back to leaf divs with text.
+  try {
+    const divs = [...doc.body.querySelectorAll('div')].filter((d) => !d.querySelector(sel + ', div'))
+    return pick(divs, false)
+  } catch {
+    return out
   }
-  return out
 }
 
 function bookChapterLines(doc) {
@@ -4758,6 +4771,7 @@ function currentBookDoc() {
 function updateBookChapter(doc, index = -1) {
   state.bookChapter = { doc, lines: bookChapterLines(doc), index }
   if (state.bookPlay.playing) stopBookPlayback(false)
+  resetClassify()
   const ready = Boolean(state.book && state.bookChapter.lines.length)
   if (el.bookPlay) el.bookPlay.disabled = !ready
   if (el.bookClassifyBtn) {
