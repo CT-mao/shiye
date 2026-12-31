@@ -2650,7 +2650,9 @@ function renderHistory() {
 function historyItem(item) {
   const li = document.createElement('li')
   li.className = 'history-item'
-  const current = Boolean(state.doc && (item.url === state.doc.url || item.url === state.doc.finalUrl))
+  // Only the article that is actually on screen counts as "正在阅读"; after 换一个链接 the old doc
+  // stays in state for history/cache purposes, so check the view too.
+  const current = Boolean(!el.doc.hidden && state.doc && (item.url === state.doc.url || item.url === state.doc.finalUrl))
   if (current) li.classList.add('is-current')
 
   const open = document.createElement('button')
@@ -2705,8 +2707,9 @@ function onHistoryListClick(e) {
   if (!openBtn) return
   const url = openBtn.dataset.historyOpen
   el.historyDialog.close()
-  // Already on this article: just close the list.
-  if (state.doc && (url === state.doc.url || url === state.doc.finalUrl)) return
+  // Already reading this article on screen: just close the list. After 换一个链接 the doc view is
+  // hidden, so picking the same entry must open it again instead of doing nothing.
+  if (!el.doc.hidden && state.doc && (url === state.doc.url || url === state.doc.finalUrl)) return
   el.input.value = url
   startRead(url)
 }
