@@ -27,21 +27,30 @@ const el = {
   navEmpty: $('nav-empty'),
   subsBtn: $('subs-btn'),
   subsCount: $('subs-count'),
-  subsDialog: $('subs-dialog'),
-  subsClose: $('subs-close'),
+  subsView: $('view-subs'),
+  subsBack: $('subs-back'),
+  subsTitle: $('subs-title'),
+  subsTabFeeds: $('subs-tab-feeds'),
+  subsTabDiscover: $('subs-tab-discover'),
+  subsTabCount: $('subs-tab-count'),
+  subsPanelFeeds: $('subs-panel-feeds'),
+  subsPanelDiscover: $('subs-panel-discover'),
   subsForm: $('subs-form'),
   subsUrl: $('subs-url'),
   subsAdd: $('subs-add'),
   subsStatus: $('subs-status'),
+  discoverStatus: $('discover-status'),
   subsList: $('subs-list'),
   subsEmpty: $('subs-empty'),
-  subsSuggest: $('subs-suggest'),
-  subsSuggestList: $('subs-suggest-list'),
+  subsEmptyDiscover: $('subs-empty-discover'),
   subsCountText: $('subs-count-text'),
   subsRefresh: $('subs-refresh'),
+  discoverCats: $('discover-cats'),
+  discoverList: $('discover-list'),
   booksBtn: $('books-btn'),
-  booksDialog: $('books-dialog'),
-  booksClose: $('books-close'),
+  shelf: $('view-shelf'),
+  shelfBack: $('shelf-back'),
+  shelfTitle: $('shelf-title'),
   booksFile: $('books-file'),
   booksImport: $('books-import'),
   booksStatus: $('books-status'),
@@ -221,20 +230,82 @@ const READING_WIDTH = { narrow: '680px', standard: '860px', wide: '1040px' }
 const READING_DEFAULT = { scale: 1, leading: 'normal', width: 'standard', bilingual: 'both' }
 const readingPrefs = { ...READING_DEFAULT }
 
-// Curated feeds offered inside the subscriptions dialog as one-click suggestions (optional — nothing
-// is added until the reader taps one). Picked for variety and for feeds that stay reachable.
-const SUGGESTED_FEEDS = [
-  { title: '少数派', note: '数字生活', url: 'https://sspai.com/feed' },
-  { title: '小众软件', note: '软件推荐', url: 'https://www.appinn.com/feed/' },
-  { title: '机核', note: '游戏文化', url: 'https://www.gcores.com/rss' },
-  { title: '爱范儿', note: '科技生活', url: 'https://www.ifanr.com/feed' },
-  { title: 'Solidot', note: '奇客资讯', url: 'https://www.solidot.org/index.rss' },
-  { title: '虎嗅', note: '商业科技', url: 'https://www.huxiu.com/rss/0.xml' },
-  { title: 'Hacker News', note: '海外技术热榜', url: 'https://hnrss.org/frontpage' },
-  { title: 'Aeon', note: '思想长文', url: 'https://aeon.co/feed.rss' },
-  { title: 'Nautilus', note: '科学人文', url: 'https://nautil.us/feed/' },
-  { title: 'Simon Willison', note: 'AI 与开发', url: 'https://simonwillison.net/atom/everything/' },
+// Curated feeds for the 发现 tab, grouped like a small directory (optional — nothing is added until
+// the reader taps 订阅). Every URL was checked to return a real RSS / Atom feed.
+const DISCOVER_CATEGORIES = [
+  {
+    id: 'zh-tech',
+    title: '中文科技',
+    feeds: [
+      { title: '少数派', note: '数字生活与效率', url: 'https://sspai.com/feed' },
+      { title: '小众软件', note: '软件推荐与技巧', url: 'https://www.appinn.com/feed/' },
+      { title: '爱范儿', note: '科技与生活方式', url: 'https://www.ifanr.com/feed' },
+      { title: '机核', note: '游戏文化与创作', url: 'https://www.gcores.com/rss' },
+      { title: 'Solidot', note: '奇客科技资讯', url: 'https://www.solidot.org/index.rss' },
+      { title: '虎嗅', note: '商业与科技观察', url: 'https://www.huxiu.com/rss/0.xml' },
+      { title: '钛媒体', note: '商业科技新知', url: 'https://www.tmtpost.com/rss.xml' },
+    ],
+  },
+  {
+    id: 'blogs',
+    title: '博客与效率',
+    feeds: [
+      { title: '阮一峰的网络日志', note: '技术随笔与周刊', url: 'https://www.ruanyifeng.com/blog/atom.xml' },
+      { title: '月光博客', note: '独立科技博客', url: 'https://www.williamlong.info/rss.xml' },
+      { title: '善用佳软', note: '软件使用心得', url: 'https://xbeta.info/feed' },
+      { title: '异次元软件世界', note: '软件与数码体验', url: 'https://www.iplaysoft.com/feed' },
+    ],
+  },
+  {
+    id: 'en-tech',
+    title: '英文科技',
+    feeds: [
+      { title: 'Hacker News', note: '海外技术热榜', url: 'https://hnrss.org/frontpage' },
+      { title: 'Simon Willison', note: 'AI 与开发观察', url: 'https://simonwillison.net/atom/everything/' },
+      { title: 'The Verge', note: '科技与文化媒体', url: 'https://www.theverge.com/rss/index.xml' },
+      { title: 'Ars Technica', note: '深度技术报道', url: 'https://feeds.arstechnica.com/arstechnica/index' },
+      { title: 'MIT Technology Review', note: '科技趋势与评论', url: 'https://www.technologyreview.com/feed/' },
+      { title: 'Wired', note: '科技与未来生活', url: 'https://www.wired.com/feed/rss' },
+      { title: 'Daring Fireball', note: '苹果与开发者观点', url: 'https://daringfireball.net/feeds/main' },
+    ],
+  },
+  {
+    id: 'ideas',
+    title: '思想与阅读',
+    feeds: [
+      { title: 'Aeon', note: '思想与哲学长文', url: 'https://aeon.co/feed.rss' },
+      { title: 'Nautilus', note: '科学人文', url: 'https://nautil.us/feed/' },
+      { title: 'Quanta Magazine', note: '数学与物理前沿', url: 'https://www.quantamagazine.org/feed/' },
+      { title: 'Longreads', note: '长篇非虚构精选', url: 'https://longreads.com/feed/' },
+      { title: 'Literary Hub', note: '文学与写作', url: 'https://lithub.com/feed/' },
+      { title: 'The Millions', note: '文学随笔与书评', url: 'https://themillions.com/feed' },
+      { title: 'Psyche', note: '心理与自我', url: 'https://psyche.co/feed.rss' },
+      { title: 'JSTOR Daily', note: '学术视角看日常', url: 'https://daily.jstor.org/feed/' },
+    ],
+  },
+  {
+    id: 'news',
+    title: '新闻与调查',
+    feeds: [
+      { title: 'NPR News', note: '美国公共新闻', url: 'https://feeds.npr.org/1001/rss.xml' },
+      { title: 'The Markup', note: '科技调查报道', url: 'https://themarkup.org/feeds/rss.xml' },
+    ],
+  },
+  {
+    id: 'culture',
+    title: '文化与视觉',
+    feeds: [
+      { title: 'Colossal', note: '艺术与设计', url: 'https://www.thisiscolossal.com/feed/' },
+      { title: 'PetaPixel', note: '摄影与影像', url: 'https://petapixel.com/feed/' },
+      { title: 'Pitchfork', note: '音乐新闻与评论', url: 'https://pitchfork.com/rss/news/' },
+      { title: 'Open Culture', note: '免费文化与学习资源', url: 'https://www.openculture.com/feed' },
+      { title: 'Smithsonian Magazine', note: '历史、科学与艺术', url: 'https://www.smithsonianmag.com/rss/latest_articles/' },
+      { title: 'Atlas Obscura', note: '世界奇趣与旅行', url: 'https://www.atlasobscura.com/feeds/latest' },
+    ],
+  },
 ]
+
+const DISCOVER_FEEDS = DISCOVER_CATEGORIES.flatMap((cat) => cat.feeds.map((feed) => ({ ...feed, category: cat.title })))
 
 const state = {
   cfg: null,
@@ -270,6 +341,8 @@ const state = {
   historyConfirm: false,
   nav: [],
   subs: [],
+  subsTab: 'feeds',
+  discoverCat: 'all',
   books: [],
   book: null,
   bookToc: [],
@@ -1530,6 +1603,9 @@ function fillLine(i, en) {
 function showDocView() {
   if (el.doc.hidden) {
     el.hero.hidden = true
+    el.shelf.hidden = true
+    el.subsView.hidden = true
+    el.bookView.hidden = true
     el.doc.hidden = false
     el.footer.hidden = true
   }
@@ -1579,6 +1655,9 @@ function goBack() {
   setBusy(false)
   el.stopRead.hidden = true
   el.doc.hidden = true
+  el.shelf.hidden = true
+  el.subsView.hidden = true
+  el.bookView.hidden = true
   el.hero.hidden = false
   el.footer.hidden = false
   el.input.readOnly = false
@@ -1591,6 +1670,19 @@ function goBack() {
   window.scrollTo({ top: 0, behavior: 'instant' })
   scheduleReadingProgress()
   el.input.focus()
+}
+
+// Back from 书架 / 订阅 to the home page. Keeps the URL clean like goBack() does.
+function closeLibraryView() {
+  el.shelf.hidden = true
+  el.subsView.hidden = true
+  el.hero.hidden = false
+  el.footer.hidden = false
+  document.title = '拾页 Shiyé · 把链接读成双语有声文档'
+  try {
+    history.replaceState(null, '', location.pathname)
+  } catch {}
+  window.scrollTo({ top: 0, behavior: 'instant' })
 }
 
 function setBusy(busy) {
@@ -2728,17 +2820,23 @@ function onNavClick(e) {
 
 function bindSubs() {
   el.subsBtn.addEventListener('click', openSubs)
-  el.subsClose.addEventListener('click', () => el.subsDialog.close())
+  el.subsBack.addEventListener('click', closeLibraryView)
   el.subsForm.addEventListener('submit', onSubsAdd)
   el.subsRefresh.addEventListener('click', () => refreshSubs(''))
   el.subsList.addEventListener('click', onSubsListClick)
-  el.subsSuggestList.addEventListener('click', onSubsSuggestClick)
-  bindLightDismiss(el.subsDialog)
+  el.subsTabFeeds.addEventListener('click', () => setSubsTab('feeds'))
+  el.subsTabDiscover.addEventListener('click', () => setSubsTab('discover'))
+  el.subsEmptyDiscover.addEventListener('click', () => setSubsTab('discover'))
+  el.discoverCats.addEventListener('click', onDiscoverCatClick)
+  el.discoverList.addEventListener('click', onDiscoverListClick)
 }
 
 function subsStatus(text) {
-  el.subsStatus.textContent = text || ''
-  el.subsStatus.hidden = !text
+  for (const node of [el.subsStatus, el.discoverStatus]) {
+    if (!node) continue
+    node.textContent = text || ''
+    node.hidden = !text
+  }
 }
 
 function updateSubsBadge(feeds) {
@@ -2759,11 +2857,22 @@ async function loadSubsBadge() {
 
 async function openSubs() {
   closeWordCard()
-  if (!el.subsDialog.open) el.subsDialog.showModal()
+  if (state.book) await closeBookView({ toShelf: false })
+  if (!el.doc.hidden) goBack()
+  el.hero.hidden = true
+  el.shelf.hidden = true
+  el.doc.hidden = true
+  el.bookView.hidden = true
+  el.subsView.hidden = false
+  el.footer.hidden = true
+  document.title = '订阅 · 拾页'
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  el.subsTitle?.focus({ preventScroll: true })
   subsStatus('')
   el.subsList.replaceChildren()
   el.subsEmpty.hidden = false
   el.subsEmpty.textContent = '正在读取…'
+  el.subsEmptyDiscover.hidden = true
   el.subsCountText.textContent = ''
   el.subsRefresh.disabled = true
   try {
@@ -2776,18 +2885,35 @@ async function openSubs() {
     state.subs = []
     el.subsEmpty.textContent = '无法读取订阅'
   }
-  if (el.subsDialog.open) renderSubs()
+  if (!el.subsView.hidden) {
+    setSubsTab(state.subsTab)
+    renderSubs()
+  }
+}
+
+function setSubsTab(tab) {
+  state.subsTab = tab === 'discover' ? 'discover' : 'feeds'
+  const discover = state.subsTab === 'discover'
+  for (const [btn, on] of [[el.subsTabFeeds, !discover], [el.subsTabDiscover, discover]]) {
+    btn.setAttribute('aria-selected', String(on))
+    btn.classList.toggle('is-active', on)
+  }
+  el.subsPanelFeeds.hidden = discover
+  el.subsPanelDiscover.hidden = !discover
+  if (discover) renderDiscover()
 }
 
 function renderSubs() {
   const feeds = state.subs
   el.subsList.replaceChildren(...feeds.map(subsFeed))
   el.subsEmpty.hidden = feeds.length > 0
-  if (!feeds.length) el.subsEmpty.textContent = '还没有订阅。输入一个 RSS 链接，或从上面挑一个推荐源。'
+  el.subsEmptyDiscover.hidden = feeds.length > 0
+  if (!feeds.length) el.subsEmpty.textContent = '还没有订阅。输入一个 RSS 链接，或到「发现」里挑一个推荐源。'
   const unread = feeds.reduce((n, f) => n + (Number(f.unread) || 0), 0)
   el.subsCountText.textContent = feeds.length ? `${feeds.length} 个订阅 · ${unread} 条未读` : ''
-  el.subsRefresh.disabled = feeds.length === 0 || el.subsDialog.classList.contains('is-busy')
-  renderSubsSuggest()
+  el.subsTabCount.textContent = feeds.length ? String(feeds.length) : ''
+  el.subsRefresh.disabled = feeds.length === 0 || el.subsView.classList.contains('is-busy')
+  renderDiscover()
 }
 
 function feedUrlKey(url) {
@@ -2802,36 +2928,90 @@ function isSubscribedUrl(url) {
   return state.subs.some((f) => feedUrlKey(f.url) === key || feedUrlKey(f.site) === key)
 }
 
-function renderSubsSuggest() {
-  if (!el.subsSuggest || !el.subsSuggestList) return
-  const list = SUGGESTED_FEEDS.filter((s) => !isSubscribedUrl(s.url))
-  el.subsSuggest.hidden = list.length === 0
-  const busy = el.subsDialog.classList.contains('is-busy')
-  el.subsSuggestList.replaceChildren(
-    ...list.map((s) => {
-      const li = document.createElement('li')
-      const btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'subs-suggest-btn'
-      btn.dataset.suggestUrl = s.url
-      btn.disabled = busy
-      btn.setAttribute('aria-label', `订阅推荐源：${s.title}（${s.note}）`)
-      const title = document.createElement('strong')
-      title.textContent = s.title
-      const note = document.createElement('span')
-      note.textContent = s.note
-      btn.append(title, note)
-      li.append(btn)
-      return li
-    }),
-  )
+function discoverFeedByUrl(url) {
+  return DISCOVER_FEEDS.find((f) => f.url === url)
 }
 
-function onSubsSuggestClick(e) {
-  const btn = e.target.closest?.('[data-suggest-url]')
+function onDiscoverCatClick(e) {
+  const btn = e.target.closest?.('[data-discover-cat]')
   if (!btn) return
-  const item = SUGGESTED_FEEDS.find((s) => s.url === btn.dataset.suggestUrl)
-  addSubUrl(btn.dataset.suggestUrl, item?.title || '')
+  state.discoverCat = btn.dataset.discoverCat || 'all'
+  renderDiscover()
+}
+
+function onDiscoverListClick(e) {
+  const btn = e.target.closest?.('[data-discover-add]')
+  if (!btn || btn.disabled) return
+  const feed = discoverFeedByUrl(btn.dataset.discoverAdd)
+  if (!feed) return
+  addSubUrl(feed.url, feed.title)
+}
+
+function renderDiscover() {
+  if (!el.discoverCats || !el.discoverList) return
+  const active = state.discoverCat || 'all'
+  const busy = el.subsView.classList.contains('is-busy')
+  const chips = [{ id: 'all', title: '全部' }, ...DISCOVER_CATEGORIES]
+  el.discoverCats.replaceChildren(
+    ...chips.map((c) => {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'discover-cat'
+      btn.dataset.discoverCat = c.id
+      btn.setAttribute('aria-pressed', String(active === c.id))
+      btn.textContent = c.title
+      return btn
+    }),
+  )
+  const cats = DISCOVER_CATEGORIES.filter((c) => active === 'all' || c.id === active)
+  el.discoverList.replaceChildren(
+    ...cats.map((cat) => {
+      const section = document.createElement('section')
+      section.className = 'discover-section'
+      const head = document.createElement('div')
+      head.className = 'discover-head'
+      const h = document.createElement('h2')
+      h.textContent = cat.title
+      const count = document.createElement('span')
+      const doneCount = cat.feeds.filter((f) => isSubscribedUrl(f.url)).length
+      count.textContent = doneCount ? `${cat.feeds.length} 个源 · 已订阅 ${doneCount}` : `${cat.feeds.length} 个源`
+      head.append(h, count)
+      const ul = document.createElement('ul')
+      ul.className = 'discover-grid'
+      for (const feed of cat.feeds) {
+        const li = document.createElement('li')
+        li.className = 'discover-card'
+        const mark = document.createElement('span')
+        mark.className = 'discover-mark'
+        mark.setAttribute('aria-hidden', 'true')
+        mark.textContent = (feed.title || '?').trim().charAt(0).toUpperCase()
+        const info = document.createElement('div')
+        info.className = 'discover-info'
+        const title = document.createElement('strong')
+        title.textContent = feed.title
+        const note = document.createElement('span')
+        note.className = 'discover-note'
+        note.textContent = feed.note
+        const host = document.createElement('span')
+        host.className = 'discover-host'
+        host.textContent = hostOf(feed.url)
+        info.append(title, note, host)
+        const add = document.createElement('button')
+        add.type = 'button'
+        add.className = 'discover-add'
+        add.dataset.discoverAdd = feed.url
+        const subscribed = isSubscribedUrl(feed.url)
+        add.classList.toggle('is-subscribed', subscribed)
+        add.disabled = busy || subscribed
+        add.textContent = subscribed ? '已订阅' : '订阅'
+        add.setAttribute('aria-label', subscribed ? `已订阅：${feed.title}` : `订阅：${feed.title}`)
+        li.append(mark, info, add)
+        ul.append(li)
+      }
+      section.append(head, ul)
+      return section
+    }),
+  )
 }
 
 function subsFeed(feed) {
@@ -2914,11 +3094,11 @@ function subsFeed(feed) {
 }
 
 async function addSubUrl(url, label = '') {
-  if (el.subsDialog.classList.contains('is-busy')) return
-  el.subsDialog.classList.add('is-busy')
+  if (el.subsView.classList.contains('is-busy')) return
+  el.subsView.classList.add('is-busy')
   el.subsAdd.disabled = true
   el.subsAdd.textContent = '查找中…'
-  for (const b of el.subsSuggestList.querySelectorAll('button')) b.disabled = true
+  renderDiscover()
   subsStatus(label ? `正在添加「${label}」…` : '正在查找订阅源…')
   try {
     const res = await fetch('/api/subscriptions', {
@@ -2936,10 +3116,10 @@ async function addSubUrl(url, label = '') {
   } catch (err) {
     subsStatus(err.message || '订阅失败')
   } finally {
-    el.subsDialog.classList.remove('is-busy')
+    el.subsView.classList.remove('is-busy')
     el.subsAdd.disabled = false
     el.subsAdd.textContent = '订阅'
-    if (el.subsDialog.open) renderSubs()
+    if (!el.subsView.hidden) renderSubs()
   }
 }
 
@@ -2955,8 +3135,9 @@ async function onSubsAdd(e) {
 }
 
 async function refreshSubs(id) {
-  if (el.subsDialog.classList.contains('is-busy')) return
-  el.subsDialog.classList.add('is-busy')
+  if (el.subsView.classList.contains('is-busy')) return
+  el.subsView.classList.add('is-busy')
+  renderDiscover()
   subsStatus('正在刷新…')
   try {
     const res = await fetch('/api/subscriptions/refresh', {
@@ -2973,8 +3154,8 @@ async function refreshSubs(id) {
   } catch (err) {
     subsStatus(err.message || '刷新失败')
   } finally {
-    el.subsDialog.classList.remove('is-busy')
-    if (el.subsDialog.open) renderSubs()
+    el.subsView.classList.remove('is-busy')
+    if (!el.subsView.hidden) renderSubs()
   }
 }
 
@@ -2986,7 +3167,7 @@ async function removeSubs(id) {
     if (!res.ok) throw new Error(j.error || '删除失败')
     state.subs = state.subs.filter((f) => f.id !== id)
     updateSubsBadge(state.subs)
-    if (el.subsDialog.open) renderSubs()
+    if (!el.subsView.hidden) renderSubs()
     toast(`已删除订阅「${feed?.title || ''}」`)
   } catch (err) {
     subsStatus(err.message || '删除失败')
@@ -3002,7 +3183,7 @@ async function onSubsListClick(e) {
   if (!open) return
   const feedId = open.dataset.subsOpen
   const url = open.dataset.itemUrl
-  el.subsDialog.close()
+  closeLibraryView()
   el.input.value = url
   // mark the item read (the badge follows); the article itself opens through the normal read flow
   try {
@@ -4925,11 +5106,10 @@ function bookMetaLine(meta) {
 
 function bindBooks() {
   el.booksBtn.addEventListener('click', openBooks)
-  el.booksClose.addEventListener('click', () => el.booksDialog.close())
+  el.shelfBack.addEventListener('click', closeLibraryView)
   el.booksImport.addEventListener('click', () => el.booksFile.click())
   el.booksFile.addEventListener('change', onBooksFileChange)
   el.booksList.addEventListener('click', onBooksListClick)
-  bindLightDismiss(el.booksDialog)
 
   el.bookBack.addEventListener('click', () => closeBookView({ toShelf: true }))
   el.bookTocBtn.addEventListener('click', openBookToc)
@@ -4983,7 +5163,17 @@ function booksStatus(text, isError = false) {
 
 async function openBooks() {
   closeWordCard()
-  if (!el.booksDialog.open) el.booksDialog.showModal()
+  if (state.book) await closeBookView({ toShelf: false })
+  if (!el.doc.hidden) goBack()
+  el.hero.hidden = true
+  el.doc.hidden = true
+  el.bookView.hidden = true
+  el.subsView.hidden = true
+  el.shelf.hidden = false
+  el.footer.hidden = true
+  document.title = '书架 · 拾页'
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  el.shelfTitle?.focus({ preventScroll: true })
   booksStatus('')
   el.booksList.replaceChildren()
   el.booksEmpty.hidden = false
@@ -4995,51 +5185,158 @@ async function openBooks() {
     state.books = []
     el.booksEmpty.textContent = '无法读取本地书架'
   }
-  if (el.booksDialog.open) renderBooks()
+  if (!el.shelf.hidden) renderBooks()
 }
 
 function renderBooks() {
   const books = state.books
-  el.booksList.replaceChildren(...books.map(bookItem))
+  const recentId = books.find((b) => Number(b.lastOpenedAt) > 0)?.id || ''
+  el.booksList.replaceChildren(...books.map((b) => bookItem(b, b.id === recentId)))
   el.booksEmpty.hidden = books.length > 0
-  if (!books.length) el.booksEmpty.textContent = '还没有电子书。点「导入电子书」选择本机文件。'
+  if (!books.length) el.booksEmpty.textContent = '还没有电子书。点「导入电子书」选择本机文件，或把 EPUB / MOBI / AZW3 / FB2 / CBZ 拖到这里。'
   el.booksCountText.textContent = books.length ? `${books.length} 本` : ''
 }
 
-function bookItem(meta) {
+const BOOK_COVER_PALETTES = [
+  ['#c96a45', '#8f3f2a'],
+  ['#6f7f5a', '#3f4d34'],
+  ['#4f6b8a', '#2f4059'],
+  ['#b98a3e', '#7d5a24'],
+  ['#8a5a7a', '#563650'],
+  ['#4f7d78', '#2d4f4b'],
+  ['#a8583f', '#6b3223'],
+  ['#5d6470', '#343a44'],
+]
+
+function stringHash(text) {
+  let h = 2166136261
+  const s = String(text || '')
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return h >>> 0
+}
+
+function loadCoverImage(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    img.decoding = 'async'
+    img.onload = () => resolve(img)
+    img.onerror = () => reject(new Error('cover decode failed'))
+    img.src = url
+  })
+}
+
+// Pull the cover out of a freshly opened book and shrink it to a small JPEG data URL, so the shelf
+// shows real jackets without keeping a second copy of the file around. Falls back to a generated
+// cover when a book has none.
+async function extractBookCover(book) {
+  try {
+    const blob = await book?.getCover?.()
+    if (!blob || !blob.size) return ''
+    const url = URL.createObjectURL(blob)
+    try {
+      const img = await loadCoverImage(url)
+      const nw = img.naturalWidth || 0
+      const nh = img.naturalHeight || 0
+      if (!nw || !nh) return ''
+      const w = Math.min(360, nw)
+      const h = Math.max(1, Math.round((nh / nw) * w))
+      const canvas = document.createElement('canvas')
+      canvas.width = w
+      canvas.height = h
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return ''
+      ctx.drawImage(img, 0, 0, w, h)
+      const data = canvas.toDataURL('image/jpeg', 0.78)
+      return data.length > 600000 ? '' : data
+    } finally {
+      URL.revokeObjectURL(url)
+    }
+  } catch {
+    return ''
+  }
+}
+
+function bookItem(meta, recent = false) {
   const li = document.createElement('li')
-  li.className = 'history-item book-item'
+  li.className = 'shelf-item'
   li.dataset.book = meta.id
 
-  const row = document.createElement('div')
-  row.className = 'history-row'
+  const card = document.createElement('div')
+  card.className = 'shelf-card'
 
   const open = document.createElement('button')
   open.type = 'button'
-  open.className = 'history-open'
+  open.className = 'shelf-open'
   open.dataset.bookOpen = meta.id
+  open.setAttribute('aria-label', `打开电子书：${bookLabel(meta)}`)
+
+  const cover = document.createElement('span')
+  cover.className = 'shelf-cover'
+  if (meta.cover) {
+    const img = document.createElement('img')
+    img.className = 'shelf-cover-img'
+    img.src = meta.cover
+    img.alt = ''
+    img.loading = 'lazy'
+    img.decoding = 'async'
+    cover.append(img)
+  } else {
+    const palette = BOOK_COVER_PALETTES[stringHash(bookLabel(meta)) % BOOK_COVER_PALETTES.length]
+    cover.classList.add('is-fallback')
+    cover.style.setProperty('--cover-a', palette[0])
+    cover.style.setProperty('--cover-b', palette[1])
+    const fallback = document.createElement('span')
+    fallback.className = 'shelf-cover-fallback'
+    const spine = document.createElement('span')
+    spine.className = 'shelf-cover-spine'
+    spine.setAttribute('aria-hidden', 'true')
+    const ct = document.createElement('strong')
+    ct.className = 'shelf-cover-title'
+    ct.textContent = bookLabel(meta)
+    const ca = document.createElement('span')
+    ca.className = 'shelf-cover-author'
+    ca.textContent = meta.author || ''
+    fallback.append(spine, ct, ca)
+    cover.append(fallback)
+  }
+  const pct = Math.round((Number(meta.progress?.fraction) || 0) * 100)
+  const format = document.createElement('span')
+  format.className = 'shelf-format'
+  format.textContent = String(meta.format || 'book').toUpperCase()
+  cover.append(format)
+  if (pct > 0) {
+    const bar = document.createElement('span')
+    bar.className = 'shelf-progress'
+    bar.setAttribute('aria-hidden', 'true')
+    const fill = document.createElement('span')
+    fill.style.width = `${Math.max(2, Math.min(100, pct))}%`
+    bar.append(fill)
+    cover.append(bar)
+  }
 
   const title = document.createElement('strong')
-  title.className = 'history-item-title'
+  title.className = 'shelf-title'
   title.textContent = bookLabel(meta)
   const info = document.createElement('span')
-  info.className = 'history-item-meta'
-  const pct = Math.round((Number(meta.progress?.fraction) || 0) * 100)
-  info.textContent = [bookMetaLine(meta), pct > 0 ? `已读 ${pct}%` : '', meta.progress?.label || '']
+  info.className = 'shelf-meta'
+  info.textContent = [meta.author, pct > 0 ? `已读 ${pct}%` : '未读', recent ? '最近在读' : '']
     .filter(Boolean)
     .join(' · ')
-  open.append(title, info)
+  open.append(cover, title, info)
 
   const remove = document.createElement('button')
   remove.type = 'button'
-  remove.className = 'wp-icon history-remove'
+  remove.className = 'shelf-remove'
   remove.dataset.bookRemove = meta.id
   remove.setAttribute('aria-label', `删除电子书：${bookLabel(meta)}`)
   remove.title = '删除这本电子书'
   remove.innerHTML = TRASH_SVG
 
-  row.append(open, remove)
-  li.append(row)
+  card.append(open, remove)
+  li.append(card)
   return li
 }
 
@@ -5076,6 +5373,7 @@ async function importBookFiles(files) {
       const probe = new File([buffer], file.name, { type: file.type || bookMime(ext) })
       const book = await makeBook(probe)
       const fallback = file.name.replace(/\.[^.]+$/, '') || '未命名电子书'
+      const cover = await extractBookCover(book)
       const meta = {
         id: 'b-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8),
         name: file.name,
@@ -5086,6 +5384,7 @@ async function importBookFiles(files) {
         addedAt: Date.now(),
         lastOpenedAt: 0,
         progress: null,
+        cover,
         sections: book.sections?.length || 0,
       }
       await addBook(meta, buffer)
@@ -5100,7 +5399,7 @@ async function importBookFiles(files) {
     } catch {
       state.books = []
     }
-    if (el.booksDialog.open) renderBooks()
+    if (!el.shelf.hidden) renderBooks()
     announce(`已导入 ${added} 本电子书`)
   }
   if (failed) booksStatus(failed, true)
@@ -5112,7 +5411,7 @@ async function removeBook(id) {
     if (state.book?.id === id) await closeBookView({ toShelf: false })
     await deleteBook(id)
     state.books = state.books.filter((b) => b.id !== id)
-    if (el.booksDialog.open) renderBooks()
+    if (!el.shelf.hidden) renderBooks()
     announce('已删除电子书')
   } catch (e) {
     booksStatus(e.message || '删除失败', true)
@@ -5442,6 +5741,8 @@ function leaveDocForBook() {
 function showBookView() {
   el.hero.hidden = true
   el.doc.hidden = true
+  el.shelf.hidden = true
+  el.subsView.hidden = true
   el.footer.hidden = true
   el.bookView.hidden = false
   window.scrollTo({ top: 0, behavior: 'instant' })
@@ -5449,7 +5750,6 @@ function showBookView() {
 }
 
 async function openBook(id) {
-  if (el.booksDialog.open) el.booksDialog.close()
   closeWordCard()
   let meta = state.books.find((b) => b.id === id)
   if (!meta) {
@@ -5525,6 +5825,17 @@ async function openBook(id) {
     await view.open(file)
     if (token !== bookToken || !state.book) return
     attachBookSanitizer(view.book)
+    if (!meta.cover) {
+      extractBookCover(view.book)
+        .then((cover) => {
+          if (!cover) return
+          updateBook(id, { cover }).catch(() => {})
+          const item = state.books.find((b) => b.id === id)
+          if (item) item.cover = cover
+          if (state.book?.id === id) state.book.meta = { ...state.book.meta, cover }
+        })
+        .catch(() => {})
+    }
     // Reflowable books read top-to-bottom like the article view (foliate's scrolled flow), so the
     // text scrolls vertically instead of flipping columns. Fixed-layout books (comics) keep pages.
     const renderer = view.renderer
@@ -5734,8 +6045,8 @@ async function closeBookView({ toShelf = false } = {}) {
   el.bookView.hidden = true
   el.bookStage.classList.remove('is-scrolled')
   el.doc.hidden = true
-  el.hero.hidden = false
-  el.footer.hidden = false
+  el.hero.hidden = true
+  el.footer.hidden = true
   document.title = '拾页 Shiyé · 把链接读成双语有声文档'
   try {
     history.replaceState(null, '', location.pathname)
@@ -5743,7 +6054,14 @@ async function closeBookView({ toShelf = false } = {}) {
   window.scrollTo({ top: 0, behavior: 'instant' })
   syncAaPanel()
   scheduleReadingProgress()
-  if (toShelf) openBooks()
+  if (toShelf) {
+    await openBooks()
+    return
+  }
+  el.shelf.hidden = true
+  el.subsView.hidden = true
+  el.hero.hidden = false
+  el.footer.hidden = false
 }
 
 function openBookToc() {
