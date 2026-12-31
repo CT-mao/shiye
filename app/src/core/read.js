@@ -36,18 +36,25 @@ export async function startRead(body, { signal } = {}) {
     return { status: e.status || 400, error: e.message }
   }
 
-  const ai = openaiConfig()
+  // Offline translation: the page fetches + extracts here, then translates the lines locally with TinyTranslate.
+  const offline = input.offline === true
+  const ai = offline ? null : openaiConfig()
   let model
-  if (ai) {
+  let provider
+  if (offline) {
+    model = 'offline'
+    provider = 'offline'
+  } else if (ai) {
     model = ai.translateModel
+    provider = 'openai'
   } else {
     const installed = await listTranslateModels()
     model = String(input.model || '').trim() || pickDefaultModel(installed)
     if (installed.length && !installed.includes(model)) {
       return { status: 400, error: `Ollama 里没有模型 ${model}` }
     }
+    provider = 'ollama'
   }
-  const provider = ai ? 'openai' : 'ollama'
 
   // from: first line to translate (0 = first open); count: lines per request (default 10)
   const from = Number.isInteger(input.from) && input.from > 0 ? input.from : 0
@@ -57,9 +64,9 @@ export async function startRead(body, { signal } = {}) {
   // Keep existing Ollama cache keys valid; OpenAI caches are namespaced by base URL + model.
   // A vocabulary level is part of the key, so switching the level re-translates the article.
   const lv = vocabLevel()
-  const cacheModel = (ai ? `openai|${ai.baseUrl}|${model}` : model) + (lv !== 'off' ? `|level:${lv}` : '')
+  const cacheModel = (offline ? 'offline' : ai ? `openai|${ai.baseUrl}|${model}` : model) + (lv !== 'off' ? `|level:${lv}` : '')
   const key = await sha1Hex(cacheModel + '|' + url)
-  let cached = refresh ? null : await getStorage().articleGet(key)
+  let cached = offline ? null : refresh ? null : await getStorage().articleGet(key)
   if (cached && (!Array.isArray(cached.lines) || !Array.isArray(cached.en) || cached.lines.length !== cached.en.length)) {
     cached = null
   }
@@ -99,6 +106,7 @@ export async function startRead(body, { signal } = {}) {
     const meta = {
       type: 'meta',
       provider,
+      offline,
       batch: count,
       doc: {
         url: doc.url,
@@ -163,6 +171,16 @@ export async function startRead(body, { signal } = {}) {
       // Reading history: the first request of every read records the article (fresh or cached).
       if (firstOpen) await addHistory({ url: doc.url, title: doc.title, site: doc.site, lang: doc.lang, lines: total })
       send(meta)
+
+      if (offline) {
+        // The page translates the Chinese lines locally with TinyTranslate; English articles need nothing.
+        if (!isZh) {
+          en = doc.lines.slice()
+          send({ type: 'progress', done: total, total })
+          en.forEach((text, index) => send({ type: 'line', index, en: text }))
+        }
+        return finish({ offline: true, next: -1 })
+      }
 
       if (firstOpen && cachedHit && translated() > 0) {
         // Cached article (complete, or the part that was translated earlier): show what is there.

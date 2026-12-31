@@ -24,6 +24,7 @@ import { classifyLines, lookupRoot, getRootLibrary } from './lib/roots.js'
 import { getDictInfo } from './lib/dict.js'
 import { addHistory, listHistory, removeHistory, clearHistory } from './lib/history.js'
 import { listSubscriptions, addSubscription, removeSubscription, refreshSubscriptions, markSubscriptionRead } from './lib/subscriptions.js'
+import { streamChat, resolveChatTarget, buildChatMessages } from './lib/chat.js'
 
 const ROOT = resolve(fileURLToPath(new URL('.', import.meta.url)))
 const PUBLIC = join(ROOT, 'public')
@@ -148,18 +149,25 @@ async function handleRead(req, res) {
     return sendJson(res, e.status || 400, { error: e.message })
   }
 
-  const ai = openaiConfig()
+  // Offline translation: the page fetches + extracts here, then translates the lines locally with TinyTranslate.
+  const offline = body.offline === true
+  const ai = offline ? null : openaiConfig()
   let model
-  if (ai) {
+  let provider
+  if (offline) {
+    model = 'offline'
+    provider = 'offline'
+  } else if (ai) {
     model = ai.translateModel
+    provider = 'openai'
   } else {
     const installed = await listTranslateModels()
     model = String(body.model || '').trim() || pickDefaultModel(installed)
     if (installed.length && !installed.includes(model)) {
       return sendJson(res, 400, { error: `Ollama 里没有模型 ${model}` })
     }
+    provider = 'ollama'
   }
-  const provider = ai ? 'openai' : 'ollama'
 
   const from = Number.isInteger(body.from) && body.from > 0 ? body.from : 0
   const count = Number.isInteger(body.count) && body.count > 0 ? Math.min(body.count, MAX_BATCH_LINES) : BATCH_LINES
@@ -168,9 +176,9 @@ async function handleRead(req, res) {
   // Keep existing Ollama cache files valid; OpenAI caches are namespaced by base URL + model.
   // A vocabulary level is part of the key, so switching the level re-translates the article.
   const lv = vocabLevel()
-  const cacheModel = (ai ? `openai|${ai.baseUrl}|${model}` : model) + (lv !== 'off' ? `|level:${lv}` : '')
+  const cacheModel = (offline ? 'offline' : ai ? `openai|${ai.baseUrl}|${model}` : model) + (lv !== 'off' ? `|level:${lv}` : '')
   const key = cacheKey(cacheModel, url)
-  let cached = refresh ? null : await readCache(key)
+  let cached = offline ? null : refresh ? null : await readCache(key)
   if (cached && (!Array.isArray(cached.lines) || !Array.isArray(cached.en) || cached.lines.length !== cached.en.length)) {
     cached = null
   }
@@ -225,6 +233,7 @@ async function handleRead(req, res) {
   const meta = {
     type: 'meta',
     provider,
+    offline,
     batch: count,
     doc: {
       url: doc.url,
@@ -273,6 +282,16 @@ async function handleRead(req, res) {
       } catch {}
     }
     send(meta)
+
+    if (offline) {
+      // The page translates the Chinese lines locally with TinyTranslate; English articles need nothing.
+      if (!isZh) {
+        en = doc.lines.slice()
+        send({ type: 'progress', done: total, total })
+        en.forEach((text, index) => send({ type: 'line', index, en: text }))
+      }
+      return finish({ offline: true, next: -1 })
+    }
 
     if (firstOpen && cachedHit && translated() > 0) {
       // Cached article (complete, or the part that was translated earlier): show what is there.
@@ -376,6 +395,57 @@ async function handleRead(req, res) {
     send({ type: 'error', message })
     res.end()
   }
+}
+
+// ---------- /api/chat ----------
+// { context, messages: [{role, content}] } -> NDJSON stream (meta / delta / done / error)
+// The article context is built by the page from the current bilingual lines; the LLM answers with streaming.
+async function handleChat(req, res) {
+  let body
+  try {
+    body = JSON.parse((await readBody(req, 512 * 1024)) || '{}')
+  } catch (e) {
+    return sendJson(res, e.status || 400, { error: e.status ? e.message : '请求格式不正确' })
+  }
+  let target
+  try {
+    buildChatMessages(body.context, body.messages)
+    target = await resolveChatTarget()
+  } catch (e) {
+    return sendJson(res, e.status || 503, { error: e.message || '没有可用的对话模型' })
+  }
+  const ac = new AbortController()
+  res.on('close', () => {
+    if (!res.writableEnded) ac.abort()
+  })
+  res.writeHead(200, {
+    'content-type': 'application/x-ndjson; charset=utf-8',
+    'cache-control': 'no-cache, no-transform',
+    'x-accel-buffering': 'no',
+    connection: 'keep-alive',
+  })
+  res.flushHeaders?.()
+  const send = (ev) => {
+    if (!ac.signal.aborted && !res.writableEnded) res.write(JSON.stringify(ev) + '\n')
+  }
+  send({ type: 'meta', provider: target.provider, model: target.model })
+  try {
+    const r = await streamChat({
+      context: body.context,
+      messages: body.messages,
+      signal: ac.signal,
+      target,
+      onDelta: (text) => send({ type: 'delta', text }),
+    })
+    send({ type: 'done', text: r.text, provider: r.provider, model: r.model, ms: r.ms })
+    console.log(`[chat] ${target.provider}/${target.model} ${r.text.length} chars in ${r.ms} ms`)
+  } catch (e) {
+    if (ac.signal.aborted) return res.end()
+    const message = e?.message || '回答失败'
+    console.error('[chat]', message)
+    send({ type: 'error', message })
+  }
+  res.end()
 }
 
 // ---------- /api/word, /api/examples, /api/vocab ----------
@@ -487,6 +557,7 @@ const server = createServer(async (req, res) => {
       const chatModel = ai ? ai.chatModel : ollamaChat
       return sendJson(res, 200, {
         provider,
+        translateEngine: settings.translateEngine === 'offline' ? 'offline' : 'llm',
         defaultModel,
         models,
         ollama: installed.length > 0,
@@ -604,6 +675,10 @@ const server = createServer(async (req, res) => {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
       return await handleJsonPost(req, res, async (body) => ({ feed: await markSubscriptionRead(body.id, body.itemId) }))
     }
+    if (p === '/api/chat') {
+      if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
+      return await handleChat(req, res)
+    }
     if (p === '/api/read') {
       if (req.method !== 'POST') return sendJson(res, 405, { error: 'method not allowed' })
       return await handleRead(req, res)
@@ -632,7 +707,8 @@ server.listen(PORT, HOST, () => {
   console.log(`拾页 Shiyé listening on http://localhost:${PORT}`)
   console.log(`  app:    http://localhost:${PORT}/`)
   console.log(`  config: http://localhost:${PORT}/api/config`)
-  console.log(`  read:   POST http://localhost:${PORT}/api/read {url, model, from?, count?} (${BATCH_LINES} lines per batch) · GET|DELETE /api/history (reading history, newest first)`)
+  console.log(`  chat:   POST http://localhost:${PORT}/api/chat {context, messages} (NDJSON stream)`)
+  console.log(`  read:   POST http://localhost:${PORT}/api/read {url, model, from?, count?, offline?} (${BATCH_LINES} lines per batch) · GET|DELETE /api/history (reading history, newest first)`)
   console.log(`  dict:   GET /api/dict/info (offline english-vocabulary: ${getDictInfo().words} words) · POST /api/word · POST /api/examples`)
   console.log(`  word:   POST http://localhost:${PORT}/api/word {word} · POST /api/examples {word, context}`)
   console.log(`  vocab:  GET|POST|DELETE http://localhost:${PORT}/api/vocab · GET|POST|DELETE /api/favorites`)

@@ -19,6 +19,7 @@ export async function getConfig() {
   const chatModel = ai ? ai.chatModel : ollamaChat
   return {
     provider,
+    translateEngine: settings.translateEngine === 'offline' ? 'offline' : 'llm',
     defaultModel,
     models,
     ollama: installed.length > 0,

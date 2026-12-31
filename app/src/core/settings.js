@@ -12,6 +12,8 @@ export const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434'
 const DEFAULTS = () => ({
   provider: 'ollama',
   ollamaUrl: DEFAULT_OLLAMA_URL,
+  // article translation engine: "llm" (Ollama / OpenAI-compatible) or "offline" (TinyTranslate WASM zh->en)
+  translateEngine: 'llm',
   // vocabulary learning level for translation: "off" (no constraint) or one of LEVEL_IDS
   level: 'off',
   openai: { baseUrl: '', apiKey: '', translateModel: '', chatModel: '', thinkingOff: 'auto', stream: false },
@@ -67,6 +69,7 @@ export async function loadSettings() {
         settings = {
           provider: r?.provider === 'openai' ? 'openai' : 'ollama',
           ollamaUrl: url,
+          translateEngine: r?.translateEngine === 'offline' ? 'offline' : 'llm',
           level: LEVEL_IDS.includes(r?.level) ? r.level : 'off',
           openai: {
             baseUrl: typeof o.baseUrl === 'string' ? o.baseUrl : '',
@@ -97,6 +100,11 @@ export function vocabLevel() {
   return LEVEL_IDS.includes(settings.level) ? settings.level : 'off'
 }
 
+// Article translation engine: "llm" (default) or "offline" (TinyTranslate in the browser).
+export function translateEngine() {
+  return settings.translateEngine === 'offline' ? 'offline' : 'llm'
+}
+
 export function openaiConfig() {
   if (settings.provider !== 'openai' || !settings.openai.baseUrl || !settings.openai.translateModel) return null
   return {
@@ -120,6 +128,7 @@ export function publicSettings() {
     provider: settings.provider,
     active: openaiConfig() ? 'openai' : 'ollama',
     ollamaUrl: ollamaUrl(),
+    translateEngine: translateEngine(),
     level: vocabLevel(),
     openai: {
       baseUrl: settings.openai.baseUrl,
@@ -138,7 +147,18 @@ export async function saveSettings(input = {}) {
   const provider = input.provider === undefined ? settings.provider : input.provider
   if (provider !== 'ollama' && provider !== 'openai') throw httpError(400, '未知的模型来源')
   const o = input.openai && typeof input.openai === 'object' ? input.openai : {}
-  const next = { provider, ollamaUrl: settings.ollamaUrl || DEFAULT_OLLAMA_URL, level: vocabLevel(), openai: { ...settings.openai } }
+  const next = {
+    provider,
+    ollamaUrl: settings.ollamaUrl || DEFAULT_OLLAMA_URL,
+    translateEngine: translateEngine(),
+    level: vocabLevel(),
+    openai: { ...settings.openai },
+  }
+  if (input.translateEngine !== undefined) {
+    const eng = String(input.translateEngine || '').trim().toLowerCase()
+    if (eng !== 'llm' && eng !== 'offline') throw httpError(400, '未知的翻译引擎')
+    next.translateEngine = eng
+  }
   if (input.level !== undefined) {
     const lv = String(input.level ?? 'off').trim().toLowerCase() || 'off'
     if (!LEVEL_IDS.includes(lv)) throw httpError(400, '未知的学习难度')

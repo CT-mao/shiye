@@ -152,6 +152,10 @@
           <progress id="translate-progress" max="1" value="0" hidden>0%</progress>
         </div>
         <button class="btn-ghost stop-read" id="stop-read" type="button" hidden>停止翻译</button>
+        <button class="btn-ghost chat-open" id="chat-btn" type="button" disabled title="就当前文章向大模型提问" aria-label="问文章">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 6.3h13.6a1 1 0 0 1 1 1v8.2a1 1 0 0 1-1 1h-7.2l-4.1 3v-3H5.2a1 1 0 0 1-1-1V7.3a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span>问文章</span>
+        </button>
         <button class="btn-ghost classify-open" id="classify-btn" type="button" disabled title="翻译完成后可按词根词缀分类学习" aria-label="词汇分类学习">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.3 12 3.1l7.5 3.2L12 9.5 4.5 6.3Zm0 5.7L12 15.2l7.5-3.2M4.5 17.7 12 21l7.5-3.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>词汇分类</span>
@@ -279,6 +283,10 @@
         <div class="reader-status">
           <p class="reader-status-text" id="book-status" aria-live="off"></p>
         </div>
+        <button class="btn-ghost chat-open" id="book-chat-btn" type="button" disabled title="就当前章节向大模型提问" aria-label="问文章">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.2 6.3h13.6a1 1 0 0 1 1 1v8.2a1 1 0 0 1-1 1h-7.2l-4.1 3v-3H5.2a1 1 0 0 1-1-1V7.3a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M8 10h8M8 13h5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span>问文章</span>
+        </button>
         <button class="btn-ghost classify-open" id="book-classify-btn" type="button" disabled title="按词根词缀分类学习本章词汇" aria-label="词汇分类学习">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.3 12 3.1l7.5 3.2L12 9.5 4.5 6.3Zm0 5.7L12 15.2l7.5-3.2M4.5 17.7 12 21l7.5-3.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>词汇分类</span>
@@ -548,6 +556,21 @@
     </div>
     <form class="settings-form" id="settings-form" method="post" action="/api/settings" aria-labelledby="settings-title">
       <div class="settings-body" id="settings-panel-model" role="tabpanel" aria-labelledby="settings-tab-model">
+        <fieldset class="provider-fieldset engine-fieldset">
+          <legend>文章翻译引擎</legend>
+          <div class="provider-options engine-options">
+            <label class="provider-option">
+              <input type="radio" name="translateEngine" id="engine-llm" value="llm" checked>
+              <span><strong>大模型</strong><small>Ollama / OpenAI 兼容</small></span>
+            </label>
+            <label class="provider-option">
+              <input type="radio" name="translateEngine" id="engine-offline" value="offline">
+              <span><strong>离线 TinyTranslate</strong><small>中译英 · 不联网</small></span>
+            </label>
+          </div>
+          <p class="field-hint">离线引擎只负责文章翻译；查词例句与「问文章」仍使用下方的大模型设置。</p>
+        </fieldset>
+
         <fieldset class="provider-fieldset">
           <legend>模型来源</legend>
           <div class="provider-options">
@@ -705,6 +728,46 @@
         </div>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="vocab-dialog chat-dialog" id="chat-dialog" aria-labelledby="chat-title">
+    <div class="vocab-head chat-head">
+      <div class="chat-title-wrap">
+        <h1 id="chat-title">问文章</h1>
+        <p class="dialog-sub" id="chat-sub">基于当前文章回答</p>
+      </div>
+      <div class="chat-head-actions">
+        <button class="icon-btn chat-clear" id="chat-clear" type="button" aria-label="清空对话" title="清空对话" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5.2c0-.4.3-.7.7-.7h2.6c.4 0 .7.3.7.7V7M7.2 7l.8 11.3c0 .4.4.7.8.7h6.4c.4 0 .8-.3.8-.7L16.8 7M10.2 10.5v5M13.8 10.5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="icon-btn vocab-close" id="chat-close" type="button" aria-label="关闭对话">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+    <div class="chat-body" id="chat-body" tabindex="0">
+      <div class="chat-empty" id="chat-empty">
+        <p class="chat-empty-title">和这篇文章聊聊</p>
+        <p class="chat-empty-hint" id="chat-empty-hint">我会读当前文章的中英对照内容来回答；回答由大模型生成。</p>
+        <div class="chat-prompts" id="chat-prompts">
+          <button class="chat-prompt" type="button" data-prompt="用三句话概括这篇文章的核心观点。">概括核心观点</button>
+          <button class="chat-prompt" type="button" data-prompt="这篇文章最值得记住的论据或细节是什么？">最值得记住的细节</button>
+          <button class="chat-prompt" type="button" data-prompt="梳理一下文章的论证结构，以及作者是如何展开的。">梳理论证结构</button>
+          <button class="chat-prompt" type="button" data-prompt="文章里有哪些表达或词汇值得学习？请结合原文举例。">值得学的表达</button>
+        </div>
+        <button class="wp-btn wp-btn-primary chat-setup" id="chat-setup" type="button" hidden>去设置对话模型</button>
+      </div>
+      <ol class="chat-turns" id="chat-turns"></ol>
+    </div>
+    <form class="chat-form" id="chat-form" novalidate>
+      <label class="visually-hidden" for="chat-input">向文章提问</label>
+      <textarea class="chat-input" id="chat-input" rows="1" placeholder="问一个关于这篇文章的问题…" autocomplete="off"></textarea>
+      <button class="chat-send" id="chat-send" type="submit" aria-label="发送问题" title="发送">
+        <svg class="icon chat-send-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6.5 18.5 12 13 17.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <svg class="icon chat-stop-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2.2" fill="currentColor"/></svg>
+      </button>
+    </form>
+    <p class="chat-note" id="chat-note" role="status" aria-live="polite">回答由大模型生成，可能有误；重要信息请对照原文。</p>
   </dialog>
 
   <div class="read-progress" id="read-progress" aria-hidden="true" hidden><span id="read-progress-bar"></span></div>

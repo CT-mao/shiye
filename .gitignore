@@ -49,6 +49,9 @@ local.properties
 /reader/out/
 /reader/data/ev/raw/
 
+# ---------- tinytranslate offline model assets (node reader/scripts/fetch-tinytranslate.mjs) ----------
+/reader/public/tt/
+
 # ---------- mesm-tts: downloaded web bundle (node mesm-tts/fetch-web.mjs) and samples ----------
 /mesm-tts/web/
 /mesm-tts/voices.json

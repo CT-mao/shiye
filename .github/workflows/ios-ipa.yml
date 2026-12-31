@@ -1,4 +1,4 @@
-# Build an unsigned (ad-hoc signed) iOS IPA for 拾页 Shiyé on a macOS runner (no Apple Developer account needed).
+﻿# Build an unsigned (ad-hoc signed) iOS IPA for 拾页 Shiyé on a macOS runner (no Apple Developer account needed).
 #   GitHub → Actions → "iOS unsigned IPA" → Run workflow, or push touching app/.
 # Download the artifact `shiye-unsigned-ipa`, unzip, then install it with TrollStore (巨魔) or re-sign for your own
 # device with Sideloadly / AltStore / a developer certificate (free Apple IDs expire after 7 days).
@@ -20,6 +20,8 @@ on:
       - 'app/**'
       - 'reader/public/**'
       - 'reader/lib/extract-core.js'
+      - 'reader/lib/chat.js'
+      - 'reader/scripts/fetch-tinytranslate.mjs'
       - 'reader/data/ev/dict.json'
       - 'reader/data/cigen/roots_affixes.json'
       - 'mesm-tts/fetch-web.mjs'
@@ -46,6 +48,9 @@ jobs:
 
       - name: Download the mesm-tts web bundle (TTS engines + 10 voices, ~71 MB)
         run: node mesm-tts/fetch-web.mjs
+
+      - name: Download the TinyTranslate offline zh -> en assets (~47 MB)
+        run: node reader/scripts/fetch-tinytranslate.mjs
 
       - name: Install app dependencies
         working-directory: app

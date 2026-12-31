@@ -1,4 +1,4 @@
-// 拾页 Shiyé — reader front end (vanilla ES module).
+﻿// 拾页 Shiyé — reader front end (vanilla ES module).
 import { listBooks, addBook, getBookBuffer, updateBook, deleteBook, loadFoliate, attachBookSanitizer } from './books.js'
 
 const $ = (id) => document.getElementById(id)
@@ -121,6 +121,24 @@ const el = {
   vocabSort: $('vocab-sort'),
   classifyBtn: $('classify-btn'),
   classifyBadge: $('classify-badge'),
+  chatBtn: $('chat-btn'),
+  bookChatBtn: $('book-chat-btn'),
+  chatDialog: $('chat-dialog'),
+  chatClose: $('chat-close'),
+  chatClear: $('chat-clear'),
+  chatSub: $('chat-sub'),
+  chatBody: $('chat-body'),
+  chatEmpty: $('chat-empty'),
+  chatEmptyHint: $('chat-empty-hint'),
+  chatPrompts: $('chat-prompts'),
+  chatSetup: $('chat-setup'),
+  chatTurns: $('chat-turns'),
+  chatForm: $('chat-form'),
+  chatInput: $('chat-input'),
+  chatSend: $('chat-send'),
+  chatNote: $('chat-note'),
+  engineLlm: $('engine-llm'),
+  engineOffline: $('engine-offline'),
   lines: $('lines'),
   docEnd: $('doc-end'),
   toast: $('toast'),
@@ -421,8 +439,21 @@ const state = {
   settingsSaving: false,
   settingsTesting: false,
   model: '',
+  translateEngine: 'llm',
   voice: 'heart',
   voices: [],
+  tt: { worker: null, seq: 0, pending: new Map(), onProgress: null },
+  chat: {
+    key: '',
+    token: 0,
+    turns: [],
+    busy: false,
+    abort: null,
+    streamingIndex: -1,
+    speaking: -1,
+    speakToken: 0,
+    speakAudio: null,
+  },
   doc: null,
   en: [],
   titleEn: '',
@@ -520,6 +551,7 @@ bindHistory()
 bindNav()
 bindSubs()
 bindBooks()
+bindChat()
 loadSubsBadge()
 loadConfig()
 loadVocab()
@@ -541,16 +573,24 @@ async function loadConfig() {
     const cfg = await res.json()
     state.cfg = cfg
     state.settings = cfg.settings || state.settings
+    state.translateEngine = cfg.translateEngine === 'offline' ? 'offline' : 'llm'
     state.model = cfg.defaultModel
     const openai = cfg.provider === 'openai'
+    const offline = state.translateEngine === 'offline'
     const baseUrl = cfg.settings?.openai?.baseUrl || ''
 
     el.model.replaceChildren()
     for (const m of cfg.models) el.model.add(new Option(m.label, m.id))
     el.model.value = cfg.defaultModel
     el.model.title = openai ? baseUrl : ''
+    el.model.disabled = offline
 
-    if (openai) {
+    if (offline) {
+      el.modelNote.textContent = '离线 TinyTranslate · 中英 · 不联网'
+      el.enginePill.classList.remove('is-off')
+      el.enginePill.title = `离线翻译：TinyTranslate（中译英）${cfg.chatModel ? ' · 问文章/例句：' + cfg.chatModel : ''}`
+      el.engineText.textContent = '离线翻译 · TinyTranslate'
+    } else if (openai) {
       el.modelNote.textContent = `OpenAI 兼容 · ${hostOf(baseUrl)}`
       el.enginePill.classList.remove('is-off')
       el.enginePill.title = `${baseUrl} · 翻译 ${cfg.defaultModel}${cfg.chatModel && cfg.chatModel !== cfg.defaultModel ? ' · 例句 ' + cfg.chatModel : ''}`
@@ -604,9 +644,8 @@ function bindSettings() {
   el.settingsDialog.addEventListener('close', onSettingsClosed)
   el.settingsForm.addEventListener('submit', saveSettingsForm)
   el.settingsForm.addEventListener('change', (e) => {
-    if (e.target.name !== 'provider') return
-    applyProviderVisibility(e.target.value)
-    resetSettingsStatus()
+    if (e.target.name === 'provider') applyProviderVisibility(e.target.value)
+    if (e.target.name === 'provider' || e.target.name === 'translateEngine') resetSettingsStatus()
   })
   el.settingsForm.addEventListener('input', (e) => {
     if (e.target.name === 'provider') return
@@ -658,6 +697,7 @@ async function openSettings() {
     fallback || {
       provider: 'ollama',
       ollamaUrl: '',
+      translateEngine: 'llm',
       level: 'off',
       openai: { baseUrl: '', translateModel: '', chatModel: '', thinkingOff: 'auto', stream: false, apiKeySet: false, apiKeyHint: '' },
     },
@@ -672,6 +712,9 @@ function fillSettingsForm(s) {
   const provider = s?.provider === 'openai' ? 'openai' : 'ollama'
   el.providerOllama.checked = provider === 'ollama'
   el.providerOpenai.checked = provider === 'openai'
+  const eng = s?.translateEngine === 'offline' ? 'offline' : 'llm'
+  if (el.engineLlm) el.engineLlm.checked = eng === 'llm'
+  if (el.engineOffline) el.engineOffline.checked = eng === 'offline'
   const level = LEVEL_IDS.includes(s?.level) ? s.level : 'off'
   for (const r of el.settingsForm.querySelectorAll('input[name="level"]')) r.checked = r.value === level
   const o = s?.openai || {}
@@ -760,6 +803,7 @@ function setSettingsButtons() {
 function collectSettings() {
   return {
     provider: el.providerOpenai.checked ? 'openai' : 'ollama',
+    translateEngine: el.settingsForm.querySelector('input[name="translateEngine"]:checked')?.value || 'llm',
     ollamaUrl: el.settingsOllamaUrl.value.trim(),
     level: el.settingsForm.querySelector('input[name="level"]:checked')?.value || 'off',
     openai: {
@@ -798,7 +842,7 @@ async function saveSettingsForm(e) {
       positionWordCard()
     }
     el.settingsDialog.close()
-    const label = j.active === 'openai' ? `OpenAI 兼容 · ${j.openai.translateModel}` : '本地 Ollama'
+    const label = j.translateEngine === 'offline' ? '离线 TinyTranslate' : j.active === 'openai' ? `OpenAI 兼容 · ${j.openai.translateModel}` : '本地 Ollama'
     const lv = j.level && j.level !== 'off' ? ` · 学习难度 ${LEVEL_NAMES[j.level] || j.level}` : ''
     toast(`设置已保存：${label}${lv}`)
     announce(`设置已保存，当前使用${label}${lv}`)
@@ -867,7 +911,7 @@ async function testSettingsConnection() {
       setSettingsStatus(`${j.message || '连接成功'}（${j.ms ?? 0} ms）${extra}`, 'ok')
     } else {
       const parts = []
-      if (j.chatModel) parts.push(`例句模型 ${j.chatModel}`)
+      if (j.chatModel) parts.push(`对话/例句模型 ${j.chatModel}`)
       if (j.models?.length) parts.push(`${j.models.length} 个 Hunyuan-MT 翻译模型`)
       setSettingsStatus(`${j.message || '本地 Ollama 连接正常'}${parts.length ? ' · ' + parts.join(' · ') : ''}（${j.ms ?? 0} ms）`, 'ok')
     }
@@ -882,6 +926,8 @@ async function testSettingsConnection() {
 function resetSettingsForm() {
   el.providerOllama.checked = true
   el.providerOpenai.checked = false
+  if (el.engineLlm) el.engineLlm.checked = true
+  if (el.engineOffline) el.engineOffline.checked = false
   const off = el.settingsForm.querySelector('input[name="level"][value="off"]')
   if (off) off.checked = true
   el.settingsOllamaUrl.value = ''
@@ -1346,8 +1392,202 @@ async function streamRead(body, signal, lazy) {
   return doneEv
 }
 
+/* ---------- offline translation (TinyTranslate worker) ---------- */
+
+const TT_CACHE_KEY = 'shiye-offline-cache-v1'
+
+function ttProgressText(p) {
+  const file = p?.file && p.file !== 'WASM' ? ' ' + p.file : ''
+  if (p?.phase === '下载') {
+    if (!p.total) return `正在下载离线模型${file}…`
+    return `正在加载离线模型${file} ${Math.min(100, Math.round((p.loaded / p.total) * 100))}%`
+  }
+  if (p?.phase === '解压') return `正在解压离线模型${file}…`
+  return `正在加载离线模型${file}…`
+}
+
+function ensureTtWorker() {
+  if (state.tt.worker) return state.tt.worker
+  const w = new Worker('/tt-worker.js')
+  w.onmessage = (ev) => {
+    const m = ev.data || {}
+    if (m.type === 'progress') {
+      state.tt.onProgress?.(m)
+      return
+    }
+    const job = state.tt.pending.get(m.id)
+    if (!job) return
+    if (m.type === 'line') job.onLine?.(m.index, m.text)
+    else if (m.type === 'done') {
+      state.tt.pending.delete(m.id)
+      job.resolve()
+    } else if (m.type === 'error') {
+      state.tt.pending.delete(m.id)
+      job.reject(new Error(m.message || '离线翻译失败'))
+    }
+  }
+  w.onerror = (e) => {
+    const err = new Error('离线翻译线程出错：' + (e.message || '无法启动'))
+    const jobs = [...state.tt.pending.values()]
+    state.tt.pending.clear()
+    state.tt.worker = null
+    jobs.forEach((job) => job.reject(err))
+  }
+  state.tt.worker = w
+  return w
+}
+
+function ttTranslate(texts, { signal, onLine, onProgress } = {}) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new DOMException('Aborted', 'AbortError'))
+    const worker = ensureTtWorker()
+    const id = ++state.tt.seq
+    state.tt.onProgress = onProgress || null
+    const onAbort = () => {
+      if (!state.tt.pending.has(id)) return
+      state.tt.pending.delete(id)
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    signal?.addEventListener('abort', onAbort, { once: true })
+    state.tt.pending.set(id, {
+      onLine,
+      resolve: () => {
+        signal?.removeEventListener('abort', onAbort)
+        resolve()
+      },
+      reject: (e) => {
+        signal?.removeEventListener('abort', onAbort)
+        reject(e)
+      },
+    })
+    worker.postMessage({ type: 'translate', id, texts })
+  })
+}
+
+function ttCacheMap() {
+  try {
+    const m = JSON.parse(localStorage.getItem(TT_CACHE_KEY) || '{}')
+    return m && typeof m === 'object' ? m : {}
+  } catch {
+    return {}
+  }
+}
+
+function ttCacheGet(url) {
+  const e = ttCacheMap()[url]
+  if (!e || !Array.isArray(e.lines) || !Array.isArray(e.en) || e.lines.length !== e.en.length) return null
+  // A partial cache (stopped mid-way) must not be treated as complete.
+  for (let i = 0; i < e.lines.length; i++) if (String(e.lines[i] || '').trim() && !String(e.en[i] || '').trim()) return null
+  return e
+}
+
+function ttCachePut(url, data) {
+  if (!url || !Array.isArray(data?.lines)) return
+  try {
+    const map = ttCacheMap()
+    map[url] = { ...data, ts: Date.now() }
+    const keys = Object.keys(map).sort((a, b) => (map[b].ts || 0) - (map[a].ts || 0))
+    for (const k of keys.slice(12)) delete map[k]
+    localStorage.setItem(TT_CACHE_KEY, JSON.stringify(map))
+  } catch {}
+}
+
+// Translate a freshly extracted article locally with TinyTranslate, reusing the local cache when possible.
+async function finishOfflineRead(ev, ac) {
+  const doc = state.doc
+  if (!doc) return
+  const n = doc.lines.length
+  const signal = ac.signal
+  const doneView = (statusText) => {
+    state.translate.inFlight = false
+    state.reading = false
+    el.progress.hidden = true
+    el.stopRead.hidden = true
+    el.docEnd.hidden = false
+    el.play.disabled = translatedCount() === 0
+    setStatus(statusText)
+    updatePlayUI()
+    refreshClassify()
+  }
+  if (doc.lang !== 'zh') {
+    doneView(`${n} 行 · 原文为英文`)
+    return
+  }
+  const cacheUrl = doc.finalUrl || doc.url
+  const cached = ttCacheGet(cacheUrl)
+  if (cached && cached.lines.length === n && cached.lines.every((v, i) => v === doc.lines[i])) {
+    state.cached = true
+    state.titleEn = cached.titleEn || ''
+    if (state.titleEn) {
+      el.docTitleEn.textContent = state.titleEn
+      el.docTitleEn.hidden = false
+    }
+    state.en = cached.en.slice()
+    state.en.forEach((en, i) => {
+      if (en) fillLine(i, en)
+    })
+    doneView(`${n} 行 · 离线翻译完成（缓存）`)
+    announce(`翻译完成，共 ${n} 行，可以开始朗读`)
+    return
+  }
+
+  state.translate.inFlight = true
+  state.reading = true
+  el.stopRead.hidden = false
+  el.progress.hidden = false
+  el.progress.max = Math.max(1, n)
+  el.progress.value = 0
+  setStatus('正在加载离线翻译模型…')
+  const onProgress = (p) => {
+    if (state.reading && !signal.aborted) setStatus(ttProgressText(p))
+  }
+  const check = () => {
+    if (signal.aborted || state.readAbort !== ac) throw new DOMException('Aborted', 'AbortError')
+  }
+  let done = 0
+  try {
+    if (doc.title && doc.title.trim()) {
+      let titleEn = ''
+      await ttTranslate([doc.title], { signal, onProgress, onLine: (_i, text) => (titleEn = text) })
+      check()
+      if (titleEn) {
+        state.titleEn = titleEn
+        el.docTitleEn.textContent = titleEn
+        el.docTitleEn.hidden = false
+      }
+    }
+    const BATCH = 2
+    for (let start = 0; start < n; start += BATCH) {
+      check()
+      const batch = doc.lines.slice(start, start + BATCH)
+      await ttTranslate(batch, {
+        signal,
+        onProgress,
+        onLine: (i, text) => {
+          const idx = start + i
+          if (!text) return
+          state.en[idx] = text
+          fillLine(idx, text)
+          done++
+          el.progress.value = Math.min(done, n)
+          setStatus(`正在离线翻译 ${done} / ${n} 行`)
+        },
+      })
+      check()
+      ttCachePut(cacheUrl, { lines: doc.lines, en: state.en.slice(), titleEn: state.titleEn })
+    }
+    check()
+    doneView(`${n} 行 · 离线翻译完成`)
+    announce(`翻译完成，共 ${n} 行，可以开始朗读`)
+  } catch (e) {
+    if (translatedCount() > 0) ttCachePut(cacheUrl, { lines: doc.lines, en: state.en.slice(), titleEn: state.titleEn })
+    throw e
+  }
+}
+
 async function startRead(rawUrl) {
   if (state.book) await closeBookView({ toShelf: false })
+  if (el.chatDialog.open) closeChat()
   hideError()
   stopPlayback(false)
   clearAudioUrls()
@@ -1366,9 +1606,18 @@ async function startRead(rawUrl) {
   el.progress.hidden = true
   el.stopRead.hidden = true
 
+  const offline = state.translateEngine === 'offline'
   try {
-    const ev = await streamRead({ url: rawUrl, model: el.model.value || state.model }, ac.signal, false)
+    const ev = await streamRead(
+      { url: rawUrl, model: el.model.value || state.model, ...(offline ? { offline: true } : {}) },
+      ac.signal,
+      false,
+    )
     state.translate.batches = 1
+    if (offline) {
+      await finishOfflineRead(ev, ac)
+      return
+    }
     onBatchDone(ev)
   } catch (e) {
     if (e.name === 'AbortError' || state.readAbort !== ac) return
@@ -1379,6 +1628,8 @@ async function startRead(rawUrl) {
       state.translate.inFlight = false
       state.reading = false
       state.translate.failed = true
+      el.progress.hidden = true
+      el.stopRead.hidden = true
       setStatus('处理中断：' + message)
       toast(message)
       updateLineMore()
@@ -1397,6 +1648,7 @@ async function startRead(rawUrl) {
 async function translateNext() {
   const t = state.translate
   if (!state.doc || state.doc.lang !== 'zh' || t.inFlight || t.paused || t.failed) return
+  if (state.translateEngine === 'offline') return
   const from = state.en.findIndex((x) => !x)
   if (from < 0) {
     t.next = -1
@@ -1441,6 +1693,7 @@ async function translateNext() {
 function maybeLoadMore() {
   const t = state.translate
   if (!state.doc || el.doc.hidden || state.doc.lang !== 'zh' || t.inFlight || t.paused || t.failed || t.stalled || t.next < 0) return
+  if (state.translateEngine === 'offline') return
   const li = state.lineMore
   if (!li || li.hidden) return
   if (li.getBoundingClientRect().top <= window.innerHeight + LAZY_MARGIN) translateNext()
@@ -1462,6 +1715,11 @@ function updateLineMore() {
   const li = state.lineMore
   const btn = state.lineMoreBtn
   if (!li || !btn || !state.doc) return
+  if (state.translateEngine === 'offline') {
+    li.hidden = true
+    t.next = -1
+    return
+  }
   const n = state.doc.lines.length
   // state.en is the source of truth: the row always sits before the first untranslated line.
   const next = state.doc.lang === 'zh' ? state.en.findIndex((x) => !x) : -1
@@ -1593,7 +1851,7 @@ function renderDoc(doc, cached) {
   const chips = [
     `${doc.lines.length} 行`,
     doc.lang === 'zh' ? '中文 → English' : 'English 原文',
-    labelOf(doc.model),
+    doc.offline || doc.model === 'offline' ? '离线 TinyTranslate' : labelOf(doc.model),
   ]
   if (doc.truncated) chips.push('仅前 400 行')
   if (cached) chips.push('缓存')
@@ -1610,8 +1868,17 @@ function renderDoc(doc, cached) {
   el.play.disabled = true
   updatePlayUI()
   el.docEnd.hidden = true
-  el.stopRead.hidden = doc.lang !== 'zh' || cached
-  setStatus(doc.lang === 'zh' ? (cached ? '正在读取缓存…' : '正在加载翻译模型…') : '正在读取原文…')
+  el.stopRead.hidden = doc.lang !== 'zh' || cached || state.translateEngine === 'offline'
+  el.chatBtn.disabled = false
+  setStatus(
+    doc.lang === 'zh'
+      ? state.translateEngine === 'offline'
+        ? '正在加载离线翻译模型…'
+        : cached
+          ? '正在读取缓存…'
+          : '正在加载翻译模型…'
+      : '正在读取原文…',
+  )
   showDocView()
   applyReadingPrefs()
   scheduleReadingProgress()
@@ -2715,6 +2982,684 @@ async function speakWord(word) {
 let historyConfirmTimer = null
 const HISTORY_EMPTY_TEXT = '还没有阅读记录。读过的文章会出现在这里。'
 
+/* ---------- article chat (问文章) ---------- */
+
+const CHAT_KEY = 'shiye-chat-v1'
+const CHAT_MAX_STORED = 30
+const CHAT_NOTE = '回答由大模型生成，可能有误；重要信息请对照原文。'
+const chatAudio = new Audio()
+chatAudio.preload = 'auto'
+
+function chatModelName() {
+  return state.cfg?.chatModel || ''
+}
+
+function chatKeyForCurrent() {
+  if (!el.bookView.hidden && state.book) {
+    const idx = Number.isInteger(state.bookChapter.index) && state.bookChapter.index >= 0 ? state.bookChapter.index : 0
+    return 'book:' + state.book.id + ':' + idx
+  }
+  if (!el.doc.hidden && state.doc) return 'article:' + (state.doc.finalUrl || state.doc.url)
+  return ''
+}
+
+function chatContextForCurrent() {
+  const isBook = !el.bookView.hidden && Boolean(state.book)
+  let title = ''
+  let source = ''
+  let lines = []
+  let en = null
+  if (isBook) {
+    title = state.book.meta?.title || el.bookTitle.textContent || '电子书'
+    source = state.book.meta?.author || ''
+    lines = state.bookChapter.lines || []
+  } else if (state.doc) {
+    title = state.doc.title || ''
+    source = state.doc.site || ''
+    lines = state.doc.lines || []
+    en = state.en
+  }
+  const head = []
+  if (title) head.push('标题：' + title)
+  if (source) head.push('来源：' + source)
+  let out = head.join('\n')
+  let chars = out.length
+  let included = 0
+  for (let i = 0; i < lines.length; i++) {
+    const orig = String(lines[i] || '').trim()
+    if (!orig) continue
+    const tr = en ? String(en[i] || '').trim() : ''
+    let block = `${i + 1}. ${orig}`
+    if (tr && tr !== orig) block += `\n   译文：${tr}`
+    if (chars + block.length > 9000 && included > 0) {
+      out += `\n…（后文省略，共 ${lines.length} 行）`
+      break
+    }
+    out += '\n' + block
+    chars += block.length
+    included++
+  }
+  return { title, source, context: out, lines: included }
+}
+
+function chatStorageMap() {
+  try {
+    const m = JSON.parse(localStorage.getItem(CHAT_KEY) || '{}')
+    return m && typeof m === 'object' ? m : {}
+  } catch {
+    return {}
+  }
+}
+
+function loadChatTurns(key) {
+  const item = chatStorageMap()[key]
+  if (!item || !Array.isArray(item.turns)) return []
+  return item.turns
+    .filter((t) => t && (t.role === 'user' || t.role === 'assistant') && typeof t.content === 'string')
+    .map((t) => ({ role: t.role, content: t.content }))
+}
+
+function saveChatTurns(key, turns) {
+  if (!key) return
+  try {
+    const map = chatStorageMap()
+    const clean = turns
+      .filter((t) => (t.role === 'user' || t.role === 'assistant') && !t.failed && String(t.content || '').trim())
+      .slice(-60)
+      .map((t) => ({ role: t.role, content: t.content }))
+    if (clean.length) map[key] = { turns: clean, ts: Date.now() }
+    else delete map[key]
+    const keys = Object.keys(map).sort((a, b) => (map[b].ts || 0) - (map[a].ts || 0))
+    for (const k of keys.slice(CHAT_MAX_STORED)) delete map[k]
+    localStorage.setItem(CHAT_KEY, JSON.stringify(map))
+  } catch {}
+}
+
+function escapeChatHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
+}
+
+function inlineChatFormat(s) {
+  return s
+    .replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])\*([^*\n]+)\*(?=[\s).,;:!?，。！？；：]|$)/g, '$1<em>$2</em>')
+}
+
+// Minimal, XSS-safe Markdown: paragraphs, bold/italic, inline code, fenced code, lists, quotes, headings.
+function formatChatText(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n')
+  const out = []
+  let para = []
+  let list = null
+  let code = null
+  const flushPara = () => {
+    if (!para.length) return
+    out.push('<p>' + para.map(inlineChatFormat).join('<br>') + '</p>')
+    para = []
+  }
+  const closeList = () => {
+    if (!list) return
+    out.push('</' + list + '>')
+    list = null
+  }
+  for (const raw of lines) {
+    if (code) {
+      if (/^\s*```/.test(raw)) {
+        out.push('<pre><code>' + escapeChatHtml(code.join('\n')) + '</code></pre>')
+        code = null
+      } else code.push(raw)
+      continue
+    }
+    if (/^\s*```/.test(raw)) {
+      flushPara()
+      closeList()
+      code = []
+      continue
+    }
+    const line = raw.trimEnd()
+    if (!line.trim()) {
+      flushPara()
+      closeList()
+      continue
+    }
+    const h = line.match(/^\s*#{1,6}\s+(.*)$/)
+    if (h) {
+      flushPara()
+      closeList()
+      out.push('<p><strong>' + inlineChatFormat(escapeChatHtml(h[1])) + '</strong></p>')
+      continue
+    }
+    const bq = line.match(/^\s*>\s?(.*)$/)
+    if (bq) {
+      flushPara()
+      closeList()
+      out.push('<blockquote>' + inlineChatFormat(escapeChatHtml(bq[1])) + '</blockquote>')
+      continue
+    }
+    const ul = line.match(/^\s*[-*•]\s+(.*)$/)
+    if (ul) {
+      flushPara()
+      if (list !== 'ul') {
+        closeList()
+        out.push('<ul>')
+        list = 'ul'
+      }
+      out.push('<li>' + inlineChatFormat(escapeChatHtml(ul[1])) + '</li>')
+      continue
+    }
+    const ol = line.match(/^\s*(\d+)[.)、]\s+(.*)$/)
+    if (ol) {
+      flushPara()
+      if (list !== 'ol') {
+        closeList()
+        out.push('<ol>')
+        list = 'ol'
+      }
+      out.push('<li>' + inlineChatFormat(escapeChatHtml(ol[2])) + '</li>')
+      continue
+    }
+    closeList()
+    para.push(escapeChatHtml(line))
+  }
+  if (code) out.push('<pre><code>' + escapeChatHtml(code.join('\n')) + '</code></pre>')
+  flushPara()
+  closeList()
+  return out.join('')
+}
+
+function isSpeakableAnswer(text) {
+  const s = String(text || '')
+  const latin = (s.match(/[A-Za-z]/g) || []).length
+  const cjk = (s.match(/[\u3400-\u9fff]/g) || []).length
+  return latin >= 12 && latin > cjk
+}
+
+function setChatNote(text, isError = false) {
+  el.chatNote.textContent = text || CHAT_NOTE
+  el.chatNote.classList.toggle('is-error', Boolean(isError))
+}
+
+function setChatBusy(busy) {
+  const avail = Boolean(chatModelName())
+  el.chatSend.classList.toggle('is-stop', busy)
+  el.chatSend.setAttribute('aria-label', busy ? '停止回答' : '发送问题')
+  el.chatSend.title = busy ? '停止回答' : '发送'
+  el.chatSend.disabled = busy ? false : !avail
+  el.chatInput.disabled = busy || !avail
+  el.chatClear.disabled = busy
+}
+
+function autoGrowChatInput() {
+  const ta = el.chatInput
+  ta.style.height = 'auto'
+  ta.style.height = Math.min(ta.scrollHeight || 42, 144) + 'px'
+}
+
+function scrollChatToBottom() {
+  el.chatBody.scrollTop = el.chatBody.scrollHeight
+}
+
+function chatTurnEl(t, i) {
+  const li = document.createElement('li')
+  li.className = `chat-turn is-${t.role}`
+  li.dataset.index = String(i)
+  const streaming = state.chat.busy && state.chat.streamingIndex === i
+  if (streaming) li.classList.add('is-streaming')
+  const role = document.createElement('span')
+  role.className = 'chat-role'
+  role.textContent = t.role === 'user' ? '你' : '拾页'
+  const bubble = document.createElement('div')
+  bubble.className = 'chat-bubble'
+  const content = document.createElement('div')
+  content.className = 'chat-content'
+  if (t.role === 'user') {
+    content.textContent = t.content
+  } else if (t.content) {
+    content.innerHTML = formatChatText(t.content)
+  } else if (streaming) {
+    content.innerHTML = '<span class="chat-thinking">正在思考…</span>'
+  } else if (!t.error) {
+    content.textContent = '…'
+  }
+  bubble.append(content)
+  if (t.error) {
+    const err = document.createElement('p')
+    err.className = 'chat-error'
+    err.textContent = t.error
+    bubble.append(err)
+  }
+  li.append(role, bubble)
+  if (t.role === 'assistant' && !streaming) {
+    const actions = document.createElement('div')
+    actions.className = 'chat-actions'
+    if (t.content && !t.failed) {
+      if (isSpeakableAnswer(t.content)) {
+        const speak = document.createElement('button')
+        speak.type = 'button'
+        speak.className = 'chat-act'
+        speak.dataset.chatAction = 'speak'
+        speak.dataset.index = String(i)
+        speak.textContent = state.chat.speaking === i ? '停止朗读' : '朗读'
+        actions.append(speak)
+      }
+      const copy = document.createElement('button')
+      copy.type = 'button'
+      copy.className = 'chat-act'
+      copy.dataset.chatAction = 'copy'
+      copy.dataset.index = String(i)
+      copy.textContent = '复制'
+      actions.append(copy)
+    }
+    if (t.failed) {
+      const retry = document.createElement('button')
+      retry.type = 'button'
+      retry.className = 'chat-act'
+      retry.dataset.chatAction = 'retry'
+      retry.textContent = '重试'
+      actions.append(retry)
+    }
+    if (actions.childElementCount) li.append(actions)
+  }
+  return li
+}
+
+function renderChat() {
+  const turns = state.chat.turns
+  el.chatEmpty.hidden = turns.length > 0
+  el.chatClear.hidden = turns.length === 0 && !state.chat.busy
+  el.chatTurns.replaceChildren(...turns.map((t, i) => chatTurnEl(t, i)))
+}
+
+function openChat() {
+  const key = chatKeyForCurrent()
+  if (!key) return
+  closeWordCard()
+  stopChatAudio()
+  if (state.chat.busy) state.chat.abort?.abort()
+  state.chat.token++
+  state.chat.key = key
+  state.chat.turns = loadChatTurns(key)
+  state.chat.busy = false
+  state.chat.abort = null
+  state.chat.streamingIndex = -1
+  const isBook = !el.bookView.hidden && Boolean(state.book)
+  const model = chatModelName()
+  const avail = Boolean(model)
+  el.chatSub.textContent = model
+    ? `基于当前${isBook ? '章节' : '文章'} · ${model}`
+    : `基于当前${isBook ? '章节' : '文章'} · 未配置对话模型`
+  el.chatEmptyHint.textContent = avail
+    ? '我会读当前文章的中英对照内容来回答；回答由大模型生成。'
+    : '还没有可用的对话模型：请先到设置里连接本地 Ollama 或 OpenAI 兼容接口。'
+  el.chatSetup.hidden = avail
+  el.chatInput.value = ''
+  autoGrowChatInput()
+  setChatBusy(false)
+  setChatNote('')
+  renderChat()
+  if (!el.chatDialog.open) el.chatDialog.showModal()
+  scrollChatToBottom()
+  if (avail) {
+    setTimeout(() => {
+      if (el.chatDialog.open && state.chat.key === key && !state.chat.busy) el.chatInput.focus()
+    }, 60)
+  }
+}
+
+function closeChat() {
+  stopChatAudio()
+  if (el.chatDialog.open) {
+    el.chatDialog.close()
+  } else {
+    state.chat.token++
+    state.chat.abort?.abort()
+    state.chat.abort = null
+    state.chat.busy = false
+    state.chat.streamingIndex = -1
+  }
+}
+
+function stopChat() {
+  if (!state.chat.busy) return
+  state.chat.abort?.abort()
+}
+
+function stopChatAudio() {
+  state.chat.speakToken++
+  state.chat.speaking = -1
+  state.chat.speakCancel?.()
+  state.chat.speakCancel = null
+  if (state.chat.speakAudio) {
+    try {
+      state.chat.speakAudio.pause()
+      state.chat.speakAudio.src = ''
+    } catch {}
+    state.chat.speakAudio = null
+  }
+}
+
+function splitChatSpeech(text) {
+  const clean = String(text || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/[#>*`_]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!clean) return []
+  const parts = []
+  const raw = clean.match(/[^.!?…。！？]+[.!?…。！？]+["'”’)\]]*|[^.!?…。！？]+$/g) || [clean]
+  for (const p of raw) {
+    let rest = p.trim()
+    if (!rest) continue
+    while (rest.length > 360) {
+      let cut = rest.lastIndexOf(' ', 360)
+      if (cut < 80) cut = 360
+      parts.push(rest.slice(0, cut).trim())
+      rest = rest.slice(cut).trim()
+    }
+    if (rest) parts.push(rest)
+  }
+  return parts
+}
+
+async function speakChatTurn(index) {
+  const turn = state.chat.turns[index]
+  if (!turn || turn.role !== 'assistant' || !turn.content) return
+  if (state.chat.speaking === index) {
+    stopChatAudio()
+    if (el.chatDialog.open) renderChat()
+    return
+  }
+  stopChatAudio()
+  stopPlayback(false)
+  const token = ++state.chat.speakToken
+  state.chat.speaking = index
+  state.chat.speakAudio = new Audio()
+  state.chat.speakAudio.preload = 'auto'
+  const parts = splitChatSpeech(turn.content)
+  renderChat()
+  try {
+    for (const part of parts) {
+      if (token !== state.chat.speakToken) return
+      const url = await getAudioUrl(part)
+      if (token !== state.chat.speakToken) return
+      const a = state.chat.speakAudio
+      if (!a) return
+      a.src = url
+      await new Promise((resolve) => {
+        let done = false
+        const finish = () => {
+          if (done) return
+          done = true
+          a.removeEventListener('ended', finish)
+          a.removeEventListener('error', finish)
+          a.removeEventListener('pause', finish)
+          resolve()
+        }
+        state.chat.speakCancel = finish
+        a.addEventListener('ended', finish, { once: true })
+        a.addEventListener('error', finish, { once: true })
+        a.addEventListener('pause', finish, { once: true })
+        a.play().catch(finish)
+      })
+    }
+  } catch (e) {
+    if (token === state.chat.speakToken) toast(e?.message || '朗读失败')
+  } finally {
+    if (token === state.chat.speakToken) {
+      state.chat.speaking = -1
+      state.chat.speakAudio = null
+      state.chat.speakCancel = null
+      if (el.chatDialog.open) renderChat()
+    }
+  }
+}
+
+async function copyChatText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      toast('已复制')
+      return
+    }
+  } catch {}
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.setAttribute('readonly', '')
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.append(ta)
+    ta.select()
+    document.execCommand('copy')
+    ta.remove()
+    toast('已复制')
+  } catch {
+    toast('复制失败')
+  }
+}
+
+async function streamChatRequest(payload, signal, onEvent) {
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal,
+  })
+  if (!res.ok) {
+    const j = await res.json().catch(() => ({}))
+    throw new Error(j.error || `请求失败（HTTP ${res.status}）`)
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  const aborted = () => new DOMException('Aborted', 'AbortError')
+  let buf = ''
+  let doneEv = null
+  const consume = (line) => {
+    if (signal?.aborted) throw aborted()
+    const ev = JSON.parse(line)
+    if (!ev) return
+    if (ev.type === 'done') doneEv = ev
+    else if (ev.type === 'error') throw new Error(ev.message || '回答失败')
+    onEvent(ev)
+  }
+  try {
+    for (;;) {
+      if (signal?.aborted) throw aborted()
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += value
+      let nl
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim()
+        buf = buf.slice(nl + 1)
+        if (line) consume(line)
+      }
+    }
+    if (signal?.aborted) throw aborted()
+    const tail = buf.trim()
+    if (tail) consume(tail)
+  } catch (e) {
+    reader.cancel().catch(() => {})
+    throw e
+  }
+  if (!doneEv) throw new Error('回答连接中断')
+  return doneEv
+}
+
+async function sendChat(text) {
+  const content = String(text || '').trim()
+  if (!content || state.chat.busy || !chatModelName() || !state.chat.key) return
+  const key = state.chat.key
+  const token = state.chat.token
+  const turns = state.chat.turns
+  if (turns.length && turns[turns.length - 1].failed) turns.pop()
+  turns.push({ role: 'user', content })
+  const assistant = { role: 'assistant', content: '' }
+  turns.push(assistant)
+  state.chat.streamingIndex = turns.length - 1
+  state.chat.busy = true
+  const ac = new AbortController()
+  state.chat.abort = ac
+  setChatBusy(true)
+  setChatNote('')
+  el.chatInput.value = ''
+  autoGrowChatInput()
+  renderChat()
+  scrollChatToBottom()
+  const ctx = chatContextForCurrent()
+  const payload = {
+    title: ctx.title,
+    url: key,
+    context: ctx.context,
+    messages: turns
+      .slice(0, -1)
+      .filter((t) => !t.failed && String(t.content || '').trim())
+      .map((t) => ({ role: t.role, content: t.content })),
+  }
+  let frame = 0
+  const paint = () => {
+    if (frame || state.chat.token !== token) return
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      if (state.chat.token !== token) return
+      const li = el.chatTurns.lastElementChild
+      if (li) li.replaceWith(chatTurnEl(assistant, turns.length - 1))
+      scrollChatToBottom()
+    })
+  }
+  try {
+    const ev = await streamChatRequest(payload, ac.signal, (ev) => {
+      if (state.chat.token !== token) return
+      if (ev.type === 'delta' && ev.text) {
+        assistant.content += ev.text
+        paint()
+      }
+    })
+    if (state.chat.token !== token) return
+    if (!assistant.content.trim() && ev?.text) assistant.content = ev.text
+    if (!assistant.content.trim()) throw new Error('模型没有返回内容')
+    assistant.content = assistant.content.trim()
+    state.chat.streamingIndex = -1
+    state.chat.busy = false
+    state.chat.abort = null
+    setChatBusy(false)
+    saveChatTurns(key, turns)
+    renderChat()
+    scrollChatToBottom()
+  } catch (e) {
+    if (state.chat.token !== token) return
+    const aborted = e?.name === 'AbortError' || ac.signal.aborted
+    state.chat.streamingIndex = -1
+    state.chat.busy = false
+    state.chat.abort = null
+    setChatBusy(false)
+    if (aborted) {
+      if (assistant.content.trim()) {
+        assistant.content = assistant.content.trim()
+        saveChatTurns(key, turns)
+        renderChat()
+      } else {
+        turns.pop()
+        renderChat()
+      }
+      setChatNote('已停止回答。')
+    } else {
+      assistant.content = assistant.content.trim()
+      assistant.failed = true
+      assistant.error = e?.message || '回答失败'
+      renderChat()
+      saveChatTurns(key, turns)
+      setChatNote('回答失败：' + (e?.message || '请稍后重试'), true)
+    }
+    scrollChatToBottom()
+  }
+}
+
+function retryChat() {
+  if (state.chat.busy) return
+  const turns = state.chat.turns
+  if (!turns.length) return
+  if (turns[turns.length - 1].failed) turns.pop()
+  let lastUser = null
+  for (let i = turns.length - 1; i >= 0; i--) {
+    if (turns[i].role === 'user') {
+      lastUser = turns[i]
+      if (i === turns.length - 1) turns.pop()
+      break
+    }
+  }
+  if (lastUser) sendChat(lastUser.content)
+}
+
+function bindChat() {
+  el.chatBtn?.addEventListener('click', openChat)
+  el.bookChatBtn?.addEventListener('click', openChat)
+  el.chatClose.addEventListener('click', () => el.chatDialog.close())
+  el.chatDialog.addEventListener('close', () => {
+    state.chat.token++
+    state.chat.abort?.abort()
+    state.chat.abort = null
+    state.chat.busy = false
+    state.chat.streamingIndex = -1
+    stopChatAudio()
+    setChatNote('')
+  })
+  bindLightDismiss(el.chatDialog)
+  el.chatClear.addEventListener('click', () => {
+    if (state.chat.busy) return
+    state.chat.turns = []
+    saveChatTurns(state.chat.key, [])
+    renderChat()
+    setChatNote('')
+  })
+  el.chatSetup.addEventListener('click', () => {
+    closeChat()
+    openSettings()
+  })
+  el.chatPrompts.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-prompt]')
+    if (!btn || state.chat.busy || !chatModelName()) return
+    sendChat(btn.dataset.prompt)
+  })
+  el.chatTurns.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-chat-action]')
+    if (!btn) return
+    const i = Number(btn.dataset.index)
+    const turn = state.chat.turns[i]
+    if (!turn) return
+    const action = btn.dataset.chatAction
+    if (action === 'copy') copyChatText(turn.content)
+    else if (action === 'speak') speakChatTurn(i)
+    else if (action === 'retry') retryChat()
+  })
+  el.chatInput.addEventListener('input', autoGrowChatInput)
+  el.chatInput.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return
+    if (matchMedia('(pointer: coarse)').matches) return
+    e.preventDefault()
+    if (state.chat.busy) return
+    const text = el.chatInput.value.trim()
+    if (text) sendChat(text)
+    else el.chatInput.focus()
+  })
+  el.chatForm.addEventListener('submit', (e) => {
+    e.preventDefault()
+    if (state.chat.busy) return
+    const text = el.chatInput.value.trim()
+    if (!text) {
+      el.chatInput.focus()
+      return
+    }
+    sendChat(text)
+  })
+  el.chatSend.addEventListener('click', (e) => {
+    if (state.chat.busy) {
+      e.preventDefault()
+      stopChat()
+    }
+  })
+}
+
 function bindHistory() {
   el.brandBtn.addEventListener('click', openHistory)
   el.historyClose.addEventListener('click', () => el.historyDialog.close())
@@ -3801,6 +4746,7 @@ function resetClassify() {
   el.classifyBadge.hidden = true
   el.classifyBadge.textContent = '0'
   if (el.bookClassifyBtn) el.bookClassifyBtn.disabled = true
+  if (el.bookChatBtn) el.bookChatBtn.disabled = true
   if (el.bookClassifyBadge) {
     el.bookClassifyBadge.hidden = true
     el.bookClassifyBadge.textContent = '0'
@@ -5720,6 +6666,10 @@ function updateBookChapter(doc, index = -1) {
     el.bookClassifyBtn.disabled = !ready
     el.bookClassifyBtn.title = ready ? '按词根词缀分类学习本章词汇' : '章节加载完成后可分类学习'
   }
+  if (el.bookChatBtn) {
+    el.bookChatBtn.disabled = !ready
+    el.bookChatBtn.title = ready ? '就当前章节向大模型提问' : '章节加载完成后可提问'
+  }
   updateBookStatus()
 }
 
@@ -5959,6 +6909,7 @@ async function openBook(id) {
   el.bookNext.disabled = true
   el.bookPlay.disabled = true
   el.bookClassifyBtn.disabled = true
+  if (el.bookChatBtn) el.bookChatBtn.disabled = true
   el.bookClassifyBadge.hidden = true
   el.bookClassifyBadge.textContent = '0'
   el.bookStatus.textContent = '正在打开…'
@@ -6058,6 +7009,7 @@ async function openBook(id) {
     el.bookStage.classList.remove('is-scrolled')
     el.bookPlay.disabled = true
     el.bookClassifyBtn.disabled = true
+    if (el.bookChatBtn) el.bookChatBtn.disabled = true
     el.bookStatus.textContent = ''
     updateBookPlayUI()
     el.bookLoading.hidden = false
@@ -6198,6 +7150,7 @@ async function closeBookView({ toShelf = false } = {}) {
   syncClassifySourceUI()
   el.bookPlay.disabled = true
   el.bookClassifyBtn.disabled = true
+  if (el.bookChatBtn) el.bookChatBtn.disabled = true
   el.bookStatus.textContent = ''
   updateBookPlayUI()
   el.bookView.hidden = true

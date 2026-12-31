@@ -17,6 +17,7 @@ import {
   removeWord,
 } from './core/words.js'
 import { startRead } from './core/read.js'
+import { streamChat, resolveChatTarget, buildChatMessages } from './core/chat.js'
 import { listHistory, removeHistory, clearHistory } from './core/history.js'
 import { listSubscriptions, addSubscription, removeSubscription, refreshSubscriptions, markSubscriptionRead } from './core/subscriptions.js'
 import { synthesize, voiceList, SAMPLE_RATE } from './core/tts.js'
@@ -48,8 +49,8 @@ async function queryDelete(fn) {
   }
 }
 
-// NDJSON stream for POST /api/read (the front end reads res.body through TextDecoderStream).
-function streamRead(r, signal) {
+// NDJSON stream for POST /api/read and /api/chat (the front end reads res.body through TextDecoderStream).
+function streamRun(run, signal) {
   const enc = new TextEncoder()
   const stream = new ReadableStream({
     start(controller) {
@@ -73,7 +74,7 @@ function streamRead(r, signal) {
         if (signal.aborted) return onAbort()
         signal.addEventListener('abort', onAbort, { once: true })
       }
-      r.run(emit).then(
+      run(emit).then(
         () => {
           if (closed) return
           closed = true
@@ -95,6 +96,10 @@ function streamRead(r, signal) {
     status: 200,
     headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-cache, no-transform' },
   })
+}
+
+function streamRead(r, signal) {
+  return streamRun(r.run, signal)
 }
 
 // method: HTTP verb; target: URL | path+query string; body: parsed JSON body (or undefined); signal: AbortSignal
@@ -190,6 +195,33 @@ export async function handleApi(method, target, body, { signal } = {}) {
     if (p === '/api/subscriptions/read') {
       if (m !== 'POST') return json(405, { error: 'method not allowed' })
       return await jsonPost(() => markSubscriptionRead(b.id, b.itemId).then((feed) => ({ feed })))
+    }
+    if (p === '/api/chat') {
+      if (m !== 'POST') return json(405, { error: 'method not allowed' })
+      let target
+      try {
+        buildChatMessages(b.context, b.messages)
+        target = await resolveChatTarget()
+      } catch (e) {
+        return json(e?.status || 503, { error: e?.message || '没有可用的对话模型' })
+      }
+      const run = async (emit) => {
+        emit({ type: 'meta', provider: target.provider, model: target.model })
+        try {
+          const r = await streamChat({
+            context: b.context,
+            messages: b.messages,
+            signal,
+            target,
+            onDelta: (text) => emit({ type: 'delta', text }),
+          })
+          emit({ type: 'done', text: r.text, provider: r.provider, model: r.model, ms: r.ms })
+        } catch (e) {
+          if (signal?.aborted || e?.name === 'AbortError') return
+          emit({ type: 'error', message: e?.message || '回答失败' })
+        }
+      }
+      return streamRun(run, signal)
     }
     if (p === '/api/read') {
       if (m !== 'POST') return json(405, { error: 'method not allowed' })

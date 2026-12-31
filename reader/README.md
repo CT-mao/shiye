@@ -5,6 +5,8 @@
 - **翻译**：默认本机 Ollama `maternion/hy-mt2:1.8b`，可在「模型设置」切到任意 OpenAI 兼容接口。
 - **查词 / 例句**：优先离线词典（14,617 词 / 31,284 例句 / 37,162 短语），未收录或用尽后再调用模型。
 - **离线**：词根词缀（cigen 375 个词素）、语音（mesm-tts，Heart v3 + 9 个 Phonon 音色）、电子书（foliate-js）均不需要联网。
+- **离线翻译**：设置 → 模型设置 → 文章翻译引擎可选「离线 TinyTranslate」（Apache-2.0，WASM，中译英），首次使用时加载约 47 MB 模型（`reader/public/tt/`，由 `node reader/scripts/fetch-tinytranslate.mjs` 下载），翻译结果按文章缓存在浏览器本地；查词例句与「问文章」仍走大模型。
+- **问文章**：文章页与电子书页的「问文章」按钮打开对话面板，把当前文章（或章节）的中英对照内容作为上下文，经 `/api/chat` 流式回答；支持建议问题、停止、复制、朗读、失败重试、清空，对话按文章存在 `localStorage`。
 - **电子书**：顶栏书本图标打开书架页面（封面网格、阅读进度、最近在读、导入 / 拖入 / 删除），支持 EPUB / MOBI / AZW3 / FB2 / CBZ；阅读页与主界面同一套纸感主题与工具栏，书页里点词可查离线词典、词根词缀、例句、收藏并加入生词本，支持朗读本章、词汇分类学习，进度自动保存。
 
 ## 启动
@@ -14,6 +16,7 @@
 ```powershell
 npm ci
 node mesm-tts/fetch-web.mjs
+node reader/scripts/fetch-tinytranslate.mjs   # 可选：离线翻译模型（约 47 MB）
 ollama pull maternion/hy-mt2:1.8b     # 翻译模型
 ollama pull qwen3.5                   # 例句模型（可选）
 node reader/server.mjs --port 8081    # http://localhost:8081/
@@ -34,12 +37,14 @@ node reader/server.mjs --port 8081    # http://localhost:8081/
 9. **目录**：读 docsify 站点时标题栏出现「目录 N」，按 `_sidebar.md` 列出章节。
 10. **电子书**：顶栏书本图标打开书架页面，封面网格显示阅读进度与最近在读，可点选或拖入文件；阅读视图与网页阅读一致（点词查词 / 生词本 / 例句 / 收藏 / 词根词缀、朗读本章与音色切换、词汇分类），正文与文章一样上下滚动，读完一章自动接下一章（固定版式漫画仍翻页）；支持目录、进度滑块、`←` / `→` / `[` / `]` 键与 `?book=` 恢复。
 11. **阅读体验**：朗读栏的 Aa 打开阅读设置——字号、行距、版心、双语 / 仅原文 / 仅译文、浅色 / 深色、专注模式（隐藏顶栏与标题）；顶部细进度条与右下角回到顶部百分比；快捷键 空格 播放、`F` 专注、`Esc` 退出。设置存 `localStorage`，文章与电子书共用。
+12. **问文章**：朗读栏的「问文章」打开对话面板（电子书在书页工具栏），围绕当前文章 / 章节提问；回答流式显示，可复制、朗读、重试、清空；历史按文章保存在 `localStorage`。需要配置对话模型（Ollama 通用模型如 qwen3.5，或 OpenAI 兼容接口，可在设置里单独填对话模型）。
 
 ## 接口
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/api/read` | `{url, model?, refresh?, from?, count?}` → NDJSON 流（`meta` / `title` / `progress` / `line` / `done` / `error`）；`from` 续翻、`count` 批大小（默认 10） |
+| POST | `/api/read` | `{url, model?, refresh?, from?, count?, offline?}` → NDJSON 流（`meta` / `title` / `progress` / `line` / `done` / `error`）；`from` 续翻、`count` 批大小（默认 10）；`offline:true` 只抓正文，由页面用 TinyTranslate 本地翻译 |
+| POST | `/api/chat` | `{title?, url?, context, messages:[{role, content}]}` → NDJSON 流（`meta` / `delta` / `done` / `error`）；用 `chatModel`（回退 `translateModel`）或 Ollama 通用对话模型流式回答 |
 | GET/POST | `/api/tts` | `{text, voice?, model?, speed?}` → WAV |
 | POST | `/api/word` | 查词：离线词典优先，未收录再走模型；`dictOnly` 只查词典 |
 | POST | `/api/examples` | 例句：词典例句优先（每批 3 条），用尽后由对话模型续写 |
@@ -93,10 +98,11 @@ node reader/tests/browser-test.mjs   # headless Chrome 全流程（210 项）
 ## 目录
 
 - `server.mjs` — HTTP 服务与静态资源
-- `lib/` — `extract` / `extract-core` / `feed-core` / `subscriptions` / `text` / `dict` / `roots` / `root-glossary` / `settings` / `history` / `translate` / `words` / `tts`
-- `public/` — `index.html` / `style.css` / `app.js` / `books.js` / `vendor/foliate-js/`
+- `lib/` — `extract` / `extract-core` / `feed-core` / `subscriptions` / `text` / `dict` / `roots` / `root-glossary` / `settings` / `history` / `translate` / `chat` / `words` / `tts`
+- `public/` — `index.html` / `style.css` / `app.js` / `books.js` / `tt-worker.js` / `vendor/foliate-js/`
+- `public/tt/` — 离线翻译模型（不提交，`scripts/fetch-tinytranslate.mjs` 下载）
 - `data/` — 运行时数据（`settings.json`、`words.json`、`vocab.json`、`favorites.json`、`history.json`、`subscriptions.json`）、`cigen/`、`ev/`
-- `scripts/build-ev-dict.mjs` — 离线词典构建脚本
+- `scripts/build-ev-dict.mjs` — 离线词典构建脚本；`scripts/fetch-tinytranslate.mjs` — 离线翻译模型下载
 - `test-extract.mjs`、`test-server.mjs`、`tests/` — 测试（`tests/epub-fixture.mjs` 为桌面与 App 共用的 EPUB 夹具）
 - `out/` — 测试截图等产物
 
@@ -107,3 +113,4 @@ node reader/tests/browser-test.mjs   # headless Chrome 全流程（210 项）
 - 正文抽取：webxtract（MIT）；订阅解析：feedsmith（MIT）
 - 电子书引擎：[foliate-js](https://github.com/johnfactotum/foliate-js)（MIT，见 `public/vendor/foliate-js/LICENSE`，自带 zip.js BSD-3-Clause、fflate MIT）
 - 语音：mesmertech/mesm-tts；eSpeak NG（GPL-3.0-or-later）/ phonemizer（Apache-2.0）
+- 离线翻译：[dkaraush/tinytranslate](https://github.com/dkaraush/tinytranslate)（Apache-2.0，SIMD / scalar WASM + zh → en 模型）

@@ -1,9 +1,11 @@
-// Build the web assets of the 拾页 app into app/dist (Capacitor's webDir):
+﻿// Build the web assets of the 拾页 app into app/dist (Capacitor's webDir):
 //   dist/index.html, style.css, favicon.svg   copied from reader/public (index.html points at app.bundle.js)
 //   dist/app.bundle.js                         esbuild bundle of src/main.js (bridge + core + shared reader/public/app.js)
 //   dist/data/dict.json                        offline dictionary (KyleBing/english-vocabulary, BSD-3-Clause)
 //   dist/data/roots_affixes.json               cigen roots & affixes (MIT)
 //   dist/tts/...                               mesm-tts engines + voices (worker.js, voices.json, v3/, pv/, v2/frontend/, voices/)
+//   dist/tt-worker.js, dist/tt/...              TinyTranslate offline zh -> en (scalar WASM + 5 packs, ~47 MB)
+//   dist/NOTICE.txt                            third-party notices
 // Everything in dist is read-only app content; user data lives in SQLite on the device.
 import { build } from 'esbuild'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, readdirSync } from 'node:fs'
@@ -99,6 +101,16 @@ for (const [id, v] of Object.entries(voices)) {
   cpSync(need(join(MESM, 'web', 'voices', `${id}.pdn`)), join(TTS, 'voices', `${id}.pdn`))
 }
 
+/* ---------- 4b. offline translation (TinyTranslate, Apache-2.0) ---------- */
+
+// tt-worker.js + the zh -> en packs downloaded by reader/scripts/fetch-tinytranslate.mjs (~47 MB, not in git).
+const TT = join(DIST, 'tt')
+const TT_SRC = join(READER, 'public', 'tt')
+const TT_FILES = ['tinytranslate.wasm', 'tinytranslate-scalar.wasm', 'core.ttpack.gz', 'zh.ttpack.gz', 'zh_in.ttpack.gz', 'en.ttpack.gz', 'en_out.ttpack.gz']
+mkdirSync(TT, { recursive: true })
+cpSync(need(join(READER, 'public', 'tt-worker.js')), join(DIST, 'tt-worker.js'))
+for (const f of TT_FILES) cpSync(need(join(TT_SRC, f), 'run node reader/scripts/fetch-tinytranslate.mjs'), join(TT, f))
+
 /* ---------- 5. notices ---------- */
 
 const NOTICE = `拾页 Shiyé app — bundled third-party content
@@ -123,6 +135,8 @@ NeuTTS Mini 1       native TTS voices Amelia, Oscar, Wei, Mei, Hao (Android: ass
 eSpeak NG fallback  tts/phonemizer.js (phonemizer 1.2.1, Apache-2.0, bundling eSpeak NG)
   eSpeak NG — GPL-3.0-or-later — https://github.com/espeak-ng/espeak-ng
   phonemizer — Apache-2.0 — https://github.com/westonruter/phonemizer
+Offline translation tt-worker.js, tt/ (TinyTranslate SIMD/scalar WASM + zh -> en packs)
+  TinyTranslate — Apache-2.0 — https://github.com/dkaraush/tinytranslate
 Storage             @capacitor-community/sqlite — MIT (SQLCipher community edition: BSD-style)
 Framework           Capacitor — MIT — https://capacitorjs.com
 `
@@ -134,6 +148,7 @@ const parts = [
   ['app.bundle.js', statSync(join(DIST, 'app.bundle.js')).size],
   ['data/', dirSize(join(DIST, 'data'))],
   ['tts/', dirSize(TTS)],
+  ['tt/', dirSize(TT)],
   ['dist total', dirSize(DIST)],
 ]
 console.log(parts.map(([k, v]) => `${k} ${v > 1024 * 1024 ? mb(v) : kb(v)}`).join(' · '))

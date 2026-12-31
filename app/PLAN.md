@@ -59,12 +59,13 @@
 | `src/main.js` | 入口：装桥接 → `boot()` → 动态 `import('../../reader/public/app.js')` |
 | `src/bridge.js` | `patchedFetch`：`/api/*` 走本地 API，其余透传给真实 `fetch`；非法 JSON 返回 400，abort 原样抛出 |
 | `src/boot.js` | 真机动态 import SQLite 存储（失败回退内存并 `console.error`）；并行加载设置、词典、词根、音色 |
-| `src/local-api.js` | 路由表：`/api/health` `/api/config` `/api/dict/info` `/api/roots/{library,lookup,classify}` `/api/settings` `/api/settings/test` `/api/word`（GET/POST/DELETE） `/api/examples` `/api/vocab` `/api/favorites` `/api/read` `/api/tts` |
+| `src/local-api.js` | 路由表：`/api/health` `/api/config` `/api/dict/info` `/api/roots/{library,lookup,classify}` `/api/settings` `/api/settings/test` `/api/word`（GET/POST/DELETE） `/api/examples` `/api/vocab` `/api/favorites` `/api/read` `/api/chat` `/api/tts` |
 | `src/platform.js` | `httpRequest()`：原生用 `CapacitorHttp.request`（支持 `signal`、超时、bytes），网页用 `fetch` |
 | `src/assets.js` | 只读资源定位与加载（测试可注入 `load` 读磁盘） |
 | `src/storage.js` / `src/storage-sqlite.js` | 存储接口：`settings`、`words`、`vocab`、`favorites`、`articles`；内存实现与 SQLite 实现 |
 | `src/core/settings.js` | 模型设置：`ollamaUrl` 归一化、`provider`、API Key 只留在本机、测试连接 |
-| `src/core/translate.js` | Hunyuan-MT / OpenAI 兼容翻译，分批 + 行号回填 + 失败拆分重试 |
+| `src/core/translate.js` | Hunyuan-MT / OpenAI 兼容翻译，分批 + 行号回填 + 失败拆分重试；`read.js` 的 `offline:true` 只抓正文，由页面用 TinyTranslate 本地翻译 |
+| `src/core/chat.js` | 问文章：OpenAI 兼容 `/chat/completions` 或 Ollama `/api/chat`，`chatModel` 回退 `translateModel`，自动探测关闭思考；App 原生 HTTP 缓冲后一次性发出 delta |
 | `src/core/words.js` | 离线词典优先查词、Hunyuan-MT 回退、例句（词典优先 → 对话模型续写）、生词本、收藏、`removeWord` |
 | `src/core/dict.js` / `roots.js` | `initDict()` / `initRoots()` 异步加载打包 JSON；查词、拆解、分类（纯内存） |
 | `src/core/extract.js` / `read.js` / `text.js` | webxtract 浏览器版 + 多候选抽取（与桌面共用 `reader/lib/extract-core.js`）、分句成行、`startRead()` 流式翻译与文章缓存 |
@@ -194,6 +195,7 @@
 - **书架与订阅页面（已订阅 / 发现）**（已完成）：电子书从弹窗改为独立「书架」页面（封面网格：导入时用 foliate `getCover()` 抽取封面并压成小 JPEG data URL 存入 IndexedDB meta，无封面时按书名生成渐变纸感封面；显示格式标签、阅读进度条、已读百分比与「最近在读」，支持拖入、删除、继续阅读）；订阅从弹窗改为独立「订阅」页面，分「已订阅」与「发现」两个标签；「发现」参考 Sip 的订阅列表整理为 6 类 34 个实测可访问源（中文科技 7、博客与效率 4、英文科技 7、思想与阅读 8、新闻与调查 2、文化与视觉 6），可按分类筛选、一键订阅，已订阅的按钮变为「已订阅」并计入分类计数；页脚只留首页。自建无头冒烟脚本 13 项全过。另修复：点「换一个链接」回首页后，阅读历史仍把旧文章标为「正在阅读」且点它无法重新进入（现在只有文章视图可见时才计为正在阅读，历史项可正常重新打开；自建回归检查 7 项全过）。
 - **电子书上下滚动 / 首页致谢 / 推荐订阅源**（已完成）：电子书改为 foliate `flow="scrolled"` 上下滚动（去掉外框，与文章阅读一致；滚到章末自动加载下一章，`上一页/下一页`、方向键与 `[`/`]` 改为翻一屏；进度按实时滚动位置计算，不依赖 relocate 的 250ms 防抖；固定版式漫画仍翻页）；页脚致谢精简为两行并只在首页显示，文章与电子书页隐藏；订阅对话框新增 10 个可选推荐源（少数派、小众软件、机核、爱范儿、Solidot、虎嗅、Hacker News、Aeon、Nautilus、Simon Willison），点一下即订阅，已订阅的自动从推荐里移除。自建无头冒烟脚本 10 项全过。另修复 iOS 安全区下「跳到主要内容」skip-link 露出在左上角的问题（隐藏时同时计入 `--safe-top` 并加 `opacity: 0; pointer-events: none`）。iOS 真机反馈仍会露出一小块底色：改为标准的 1px 裁剪隐藏（`clip` + `clip-path: inset(50%)`、`overflow: hidden`、`opacity: 0`、放在 `-1px` 处），获得焦点时才恢复为顶部安全区内的按钮；裁剪盒即使 WebKit 忽略 transform/opacity 也不会绘制任何像素。
 - **阅读界面交互优化（参考 Sip 设计思路，不复制代码）**（已完成）：文章与电子书共用「Aa 阅读设置」浮层（字号 85%–130%、行距 紧凑/适中/宽松、版心 窄/标准/宽、双语/仅原文/仅译文、浅色/深色、专注模式、重置；设置存 `localStorage` `shiye-reading`，书页 iframe 同步字号与行距）；新增顶部阅读进度细条与右下角回到顶部百分比按钮；专注模式（`F` / Aa 面板开关，隐藏顶栏、标题与页脚，`Esc` 退出）；快捷键 空格 播放/停止、`[` `]` 电子书翻页；电子书点击左右边缘翻页、手机端标题与工具栏紧凑化以放大正文区；单词卡可拖动标题栏（拖过后不再跟随锚点）；生词本支持搜索与最近/字母排序。交付：仅做 `node --check`、构建、自建无头冒烟脚本（Aa / 专注 / 进度 / 生词搜索 18 项全过）与工件核对，未重跑旧测试套件。
+- **离线翻译（TinyTranslate）与「问文章」对话**（已完成，2026-12-31）：① 设置新增 `translateEngine: 'llm' | 'offline'`（不改 `provider`）；离线时 `/api/read {offline:true}` 只抓正文，前端 `reader/public/tt-worker.js`（经典 Worker）加载 `tt/` 下的 TinyTranslate WASM（优先 SIMD `tinytranslate.wasm`，旧 WebView 回退 scalar）与 zh→en 5 个 pack（`reader/scripts/fetch-tinytranslate.mjs` 下载约 47 MB，已 gitignore；`app/scripts/build.mjs` 复制进 `dist/tt` 并写入 NOTICE；iOS workflow 构建前下载），逐行翻译并显示进度，结果按 URL 缓存到 `localStorage` `shiye-offline-cache-v1`（最近 12 篇，只把完整译文当缓存命中）；实测 Node：SIMD 单句约 0.08–0.36 s，scalar 约 0.7–3.9 s。② 新增 `/api/chat`（`reader/lib/chat.js` + `app/src/core/chat.js` + 本地 API 路由）：页面把当前文章（`doc.lines` + 英文译文，约 9000 字）或电子书当前章节拼成 `context`，服务端拼系统提示与最近 24 轮对话，OpenAI 兼容走 SSE / Ollama 走 NDJSON 流式返回 `meta / delta / done / error`，无对话模型时提示去设置；前端文章阅读栏与书页工具栏新增「问文章」按钮和 `chat-dialog`（建议问题、流式回答、停止、复制、朗读、失败重试、清空、安全 Markdown-lite 渲染、XSS 转义），对话历史按文章 / 书章节存 `localStorage` `shiye-chat-v1`（最多 30 篇）；App 端因 CapacitorHttp 不支持流式，服务端本地 API 取回后一次发出 delta，界面逻辑一致。最小验证：mock OpenAI SSE 端到端 `/api/chat`（3 个 delta + done）、`/api/read offline` meta/doc、Node 直接运行 Worker 脚本验证 SIMD 加载与翻译、ID 引用与重复检查；未重跑旧测试套件。
 - **桌面版回归修复**（早前）：`reader/tests/browser-test.mjs` 有 6 项写死了某次模型译文里的词与统计（模型每次输出不同），已改为从当前译文与 API 结果推导断言；设置里 Ollama 地址输入框由 `type=url` 改为 `type=text`（服务端归一化），输入 `192.168.1.10:11434` 不再被浏览器表单校验拦下。
 - **真机发现并修复的问题**（早前）：未翻译成英文的行（如中文作者名「拾页」）在 App 里合成失败（502「没有可朗读的内容」），朗读会中断。改为返回 10 ms 静音（与桌面引擎一致），朗读跳过该行继续；`test-browser.mjs` 与 `test-device.mjs` 各加一条回归断言。
 - **Android**：`cap add android` → 镜像 init 脚本、wrapper `-bin` + 60 s 超时、`gradle.properties` 路径检查放行、清单 `usesCleartextTraffic`、图标（`make-icons.mjs`）→ `assembleDebug` 成功。Gradle 9.8.2 发行包已下载并通过官方 sha256 校验（`services.gradle.org` 对 Java 下载器超时，用 curl 从腾讯镜像取同校验文件）。
@@ -219,7 +221,7 @@
 - TTS 音频 LRU 缓存（目前只在内存）。
 - 打包 `heart` 的 v2 模型（体积换音色多样性）。
 - 手机本地小模型（llama.cpp Android，方案 B：不依赖电脑上的 Ollama）。
-- **愿望清单（用户提出，待排期）**：
-  - 参考 `dkaraush/tinytranslate`（Apache-2.0，WASM，82 语言，中英双向按需分片：core 24 MiB + 中/英词表各 3.3 MiB + 方向编码/解码各约 7 MiB，首方向约 45 MiB）做**离线翻译**：不依赖 Ollama 时的本地方案，Android / iOS WebView 均可跑（iOS 16 无 relaxed SIMD，用 scalar wasm）；当前 Ollama `hy-mt2:1.8b` 质量更好，建议作为可选离线引擎而非替换默认；项目处于 early development，需实测质量与速度。
-  - 参考 `dkaraush/tinyasr`（Apache-2.0，WASM 约 0.9 MB，中文 35.5 MiB / 英文 31.9 MiB 模型，75 语言，带 Silero VAD、标点、词级时间戳、语言识别，单线程 WASM 约 65× 实时）做**本地语音输入**：按住说话 → 离线转文字 → 填入提问框；Android 需 `RECORD_AUDIO` 与 WebView 授权，iOS 需 `NSMicrophoneUsageDescription` 与 WKWebView 媒体捕获授权，需真机验证。
-  - **文章对话聊天机器人**：文章页 / 书页新增「问文章」入口，把当前文章（中英对照行）作为上下文，经新增 `/api/chat` 走现有 Ollama 或 OpenAI 兼容接口流式回答；聊天记录本地保存；回答可用现有 TTS 朗读；语音输入接 tinyasr。离线边界：翻译与 ASR 可完全离线，问答仍需 LLM（电脑 Ollama 或云端）。
+- **愿望清单**：
+  - ✅ **离线翻译**（已实现，2026-12-31）：`dkaraush/tinytranslate`（Apache-2.0，WASM）作为可选离线翻译引擎（设置 → 文章翻译引擎 → 离线 TinyTranslate），zh→en 首方向约 45.5 MiB，SIMD 优先 + scalar 回退；默认仍是大模型，离线边界只覆盖文章翻译。
+  - ⏳ **本地语音输入**（下一阶段）：参考 `dkaraush/tinyasr`（Apache-2.0，WASM 约 0.9 MB，中文 35.5 MiB / 英文 31.9 MiB 模型，75 语言，带 Silero VAD、标点、词级时间戳、语言识别，单线程 WASM 约 65× 实时）做「按住说话 → 离线转文字 → 填入提问框」；Android 需 `RECORD_AUDIO` 与 WebView 授权，iOS 需 `NSMicrophoneUsageDescription` 与 WKWebView 媒体捕获授权，需真机验证。
+  - ✅ **文章对话聊天机器人**（已实现，2026-12-31）：文章页 / 书页「问文章」入口，`/api/chat` 流式回答，聊天记录本地保存，回答可用现有 TTS 朗读；语音输入待接 tinyasr。离线边界：翻译与 ASR 可完全离线，问答仍需 LLM（电脑 Ollama 或云端）。
