@@ -219,3 +219,7 @@
 - TTS 音频 LRU 缓存（目前只在内存）。
 - 打包 `heart` 的 v2 模型（体积换音色多样性）。
 - 手机本地小模型（llama.cpp Android，方案 B：不依赖电脑上的 Ollama）。
+- **愿望清单（用户提出，待排期）**：
+  - 参考 `dkaraush/tinytranslate`（Apache-2.0，WASM，82 语言，中英双向按需分片：core 24 MiB + 中/英词表各 3.3 MiB + 方向编码/解码各约 7 MiB，首方向约 45 MiB）做**离线翻译**：不依赖 Ollama 时的本地方案，Android / iOS WebView 均可跑（iOS 16 无 relaxed SIMD，用 scalar wasm）；当前 Ollama `hy-mt2:1.8b` 质量更好，建议作为可选离线引擎而非替换默认；项目处于 early development，需实测质量与速度。
+  - 参考 `dkaraush/tinyasr`（Apache-2.0，WASM 约 0.9 MB，中文 35.5 MiB / 英文 31.9 MiB 模型，75 语言，带 Silero VAD、标点、词级时间戳、语言识别，单线程 WASM 约 65× 实时）做**本地语音输入**：按住说话 → 离线转文字 → 填入提问框；Android 需 `RECORD_AUDIO` 与 WebView 授权，iOS 需 `NSMicrophoneUsageDescription` 与 WKWebView 媒体捕获授权，需真机验证。
+  - **文章对话聊天机器人**：文章页 / 书页新增「问文章」入口，把当前文章（中英对照行）作为上下文，经新增 `/api/chat` 走现有 Ollama 或 OpenAI 兼容接口流式回答；聊天记录本地保存；回答可用现有 TTS 朗读；语音输入接 tinyasr。离线边界：翻译与 ASR 可完全离线，问答仍需 LLM（电脑 Ollama 或云端）。
