@@ -7,6 +7,7 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
 const el = {
   hero: $('view-hero'),
   doc: $('view-doc'),
+  footer: $('footer'),
   form: $('url-form'),
   input: $('url'),
   submit: $('submit-btn'),
@@ -34,6 +35,8 @@ const el = {
   subsStatus: $('subs-status'),
   subsList: $('subs-list'),
   subsEmpty: $('subs-empty'),
+  subsSuggest: $('subs-suggest'),
+  subsSuggestList: $('subs-suggest-list'),
   subsCountText: $('subs-count-text'),
   subsRefresh: $('subs-refresh'),
   booksBtn: $('books-btn'),
@@ -217,6 +220,21 @@ const READING_LEADING = { tight: 0.88, normal: 1, loose: 1.18 }
 const READING_WIDTH = { narrow: '680px', standard: '860px', wide: '1040px' }
 const READING_DEFAULT = { scale: 1, leading: 'normal', width: 'standard', bilingual: 'both' }
 const readingPrefs = { ...READING_DEFAULT }
+
+// Curated feeds offered inside the subscriptions dialog as one-click suggestions (optional — nothing
+// is added until the reader taps one). Picked for variety and for feeds that stay reachable.
+const SUGGESTED_FEEDS = [
+  { title: '少数派', note: '数字生活', url: 'https://sspai.com/feed' },
+  { title: '小众软件', note: '软件推荐', url: 'https://www.appinn.com/feed/' },
+  { title: '机核', note: '游戏文化', url: 'https://www.gcores.com/rss' },
+  { title: '爱范儿', note: '科技生活', url: 'https://www.ifanr.com/feed' },
+  { title: 'Solidot', note: '奇客资讯', url: 'https://www.solidot.org/index.rss' },
+  { title: '虎嗅', note: '商业科技', url: 'https://www.huxiu.com/rss/0.xml' },
+  { title: 'Hacker News', note: '海外技术热榜', url: 'https://hnrss.org/frontpage' },
+  { title: 'Aeon', note: '思想长文', url: 'https://aeon.co/feed.rss' },
+  { title: 'Nautilus', note: '科学人文', url: 'https://nautil.us/feed/' },
+  { title: 'Simon Willison', note: 'AI 与开发', url: 'https://simonwillison.net/atom/everything/' },
+]
 
 const state = {
   cfg: null,
@@ -1513,6 +1531,7 @@ function showDocView() {
   if (el.doc.hidden) {
     el.hero.hidden = true
     el.doc.hidden = false
+    el.footer.hidden = true
   }
   // A new article always starts at the top — even when it was opened from the reading-history
   // dialog while the previous one was scrolled far down. Otherwise the "continue" row of the
@@ -1561,6 +1580,7 @@ function goBack() {
   el.stopRead.hidden = true
   el.doc.hidden = true
   el.hero.hidden = false
+  el.footer.hidden = false
   el.input.readOnly = false
   el.input.value = ''
   hideError()
@@ -2712,6 +2732,7 @@ function bindSubs() {
   el.subsForm.addEventListener('submit', onSubsAdd)
   el.subsRefresh.addEventListener('click', () => refreshSubs(''))
   el.subsList.addEventListener('click', onSubsListClick)
+  el.subsSuggestList.addEventListener('click', onSubsSuggestClick)
   bindLightDismiss(el.subsDialog)
 }
 
@@ -2762,10 +2783,55 @@ function renderSubs() {
   const feeds = state.subs
   el.subsList.replaceChildren(...feeds.map(subsFeed))
   el.subsEmpty.hidden = feeds.length > 0
-  if (!feeds.length) el.subsEmpty.textContent = '还没有订阅。输入一个 RSS 链接，或一个带订阅源的网站地址。'
+  if (!feeds.length) el.subsEmpty.textContent = '还没有订阅。输入一个 RSS 链接，或从上面挑一个推荐源。'
   const unread = feeds.reduce((n, f) => n + (Number(f.unread) || 0), 0)
   el.subsCountText.textContent = feeds.length ? `${feeds.length} 个订阅 · ${unread} 条未读` : ''
   el.subsRefresh.disabled = feeds.length === 0 || el.subsDialog.classList.contains('is-busy')
+  renderSubsSuggest()
+}
+
+function feedUrlKey(url) {
+  return String(url || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\/+$/, '')
+}
+
+function isSubscribedUrl(url) {
+  const key = feedUrlKey(url)
+  return state.subs.some((f) => feedUrlKey(f.url) === key || feedUrlKey(f.site) === key)
+}
+
+function renderSubsSuggest() {
+  if (!el.subsSuggest || !el.subsSuggestList) return
+  const list = SUGGESTED_FEEDS.filter((s) => !isSubscribedUrl(s.url))
+  el.subsSuggest.hidden = list.length === 0
+  const busy = el.subsDialog.classList.contains('is-busy')
+  el.subsSuggestList.replaceChildren(
+    ...list.map((s) => {
+      const li = document.createElement('li')
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'subs-suggest-btn'
+      btn.dataset.suggestUrl = s.url
+      btn.disabled = busy
+      btn.setAttribute('aria-label', `订阅推荐源：${s.title}（${s.note}）`)
+      const title = document.createElement('strong')
+      title.textContent = s.title
+      const note = document.createElement('span')
+      note.textContent = s.note
+      btn.append(title, note)
+      li.append(btn)
+      return li
+    }),
+  )
+}
+
+function onSubsSuggestClick(e) {
+  const btn = e.target.closest?.('[data-suggest-url]')
+  if (!btn) return
+  const item = SUGGESTED_FEEDS.find((s) => s.url === btn.dataset.suggestUrl)
+  addSubUrl(btn.dataset.suggestUrl, item?.title || '')
 }
 
 function subsFeed(feed) {
@@ -2847,19 +2913,13 @@ function subsFeed(feed) {
   return li
 }
 
-async function onSubsAdd(e) {
-  e.preventDefault()
-  const url = el.subsUrl.value.trim()
-  if (!url) {
-    subsStatus('请输入 RSS 链接或网站地址')
-    el.subsUrl.focus()
-    return
-  }
+async function addSubUrl(url, label = '') {
   if (el.subsDialog.classList.contains('is-busy')) return
   el.subsDialog.classList.add('is-busy')
   el.subsAdd.disabled = true
   el.subsAdd.textContent = '查找中…'
-  subsStatus('正在查找订阅源…')
+  for (const b of el.subsSuggestList.querySelectorAll('button')) b.disabled = true
+  subsStatus(label ? `正在添加「${label}」…` : '正在查找订阅源…')
   try {
     const res = await fetch('/api/subscriptions', {
       method: 'POST',
@@ -2870,18 +2930,28 @@ async function onSubsAdd(e) {
     if (!res.ok) throw new Error(j.error || `请求失败（HTTP ${res.status}）`)
     const feed = j.feed
     state.subs = [feed, ...state.subs.filter((f) => f.id !== feed.id)]
-    el.subsUrl.value = ''
+    if (el.subsUrl.value.trim() === url) el.subsUrl.value = ''
     subsStatus(`${feed.existed ? '已更新' : '已订阅'}「${feed.title}」· ${feed.items?.length || 0} 篇`)
     updateSubsBadge(state.subs)
-    if (el.subsDialog.open) renderSubs()
   } catch (err) {
     subsStatus(err.message || '订阅失败')
   } finally {
     el.subsDialog.classList.remove('is-busy')
     el.subsAdd.disabled = false
     el.subsAdd.textContent = '订阅'
-    renderSubs()
+    if (el.subsDialog.open) renderSubs()
   }
+}
+
+async function onSubsAdd(e) {
+  e.preventDefault()
+  const url = el.subsUrl.value.trim()
+  if (!url) {
+    subsStatus('请输入 RSS 链接或网站地址')
+    el.subsUrl.focus()
+    return
+  }
+  await addSubUrl(url)
 }
 
 async function refreshSubs(id) {
@@ -5372,6 +5442,7 @@ function leaveDocForBook() {
 function showBookView() {
   el.hero.hidden = true
   el.doc.hidden = true
+  el.footer.hidden = true
   el.bookView.hidden = false
   window.scrollTo({ top: 0, behavior: 'instant' })
   scheduleReadingProgress()
@@ -5392,6 +5463,7 @@ async function openBook(id) {
   }
   if (state.book) await closeBookView({ toShelf: false })
   leaveDocForBook()
+  el.bookStage.classList.remove('is-scrolled')
 
   const token = ++bookToken
   const view = document.createElement('foliate-view')
@@ -5416,6 +5488,8 @@ async function openBook(id) {
     tocItem: null,
     cfi: meta.progress?.cfi || '',
     lastFraction: Number(meta.progress?.fraction) || 0,
+    section: null,
+    advancing: false,
   }
   applyReadingPrefs()
   el.bookTitle.textContent = bookLabel(meta)
@@ -5451,6 +5525,17 @@ async function openBook(id) {
     await view.open(file)
     if (token !== bookToken || !state.book) return
     attachBookSanitizer(view.book)
+    // Reflowable books read top-to-bottom like the article view (foliate's scrolled flow), so the
+    // text scrolls vertically instead of flipping columns. Fixed-layout books (comics) keep pages.
+    const renderer = view.renderer
+    if (renderer && !view.isFixedLayout && 'scrolled' in renderer) {
+      renderer.setAttribute('flow', 'scrolled')
+      renderer.setAttribute('animated', '')
+      el.bookStage.classList.add('is-scrolled')
+      renderer.addEventListener('scroll', onBookScroll)
+    } else {
+      el.bookStage.classList.remove('is-scrolled')
+    }
     try {
       view.renderer?.setStyles?.(bookCss())
     } catch {}
@@ -5501,6 +5586,7 @@ async function openBook(id) {
     view.remove()
     state.book = null
     state.bookChapter = { doc: null, lines: [], index: -1 }
+    el.bookStage.classList.remove('is-scrolled')
     el.bookPlay.disabled = true
     el.bookClassifyBtn.disabled = true
     el.bookStatus.textContent = ''
@@ -5511,6 +5597,61 @@ async function openBook(id) {
   }
 }
 
+function onBookScroll() {
+  if (bookScrollRaf) return
+  bookScrollRaf = requestAnimationFrame(() => {
+    bookScrollRaf = 0
+    const b = state.book
+    if (!b || b.opening) return
+    if (state.word && isWordCardOpen() && !state.word.manual) positionWordCard()
+    const view = b.view
+    const r = view?.renderer
+    if (!r?.scrolled) return
+    // foliate only emits `relocate` 250ms after scrolling stops (and swallows the first batch after
+    // navigation), so the bar would lag behind the text. Compute the fraction from the live scroll
+    // position instead; `relocate` still handles CFI and saving.
+    const index = r.getContents?.()[0]?.index
+    const fracs = view.getSectionFractions?.() || []
+    if (index != null && fracs.length > index + 1 && r.viewSize > 0) {
+      const inSection = Math.max(0, Math.min(1, r.start / r.viewSize))
+      const pct = Math.max(0, Math.min(1, fracs[index] + (fracs[index + 1] - fracs[index]) * inSection))
+      b.lastFraction = pct
+      el.bookProgress.value = String(pct)
+      el.bookPercent.textContent = Math.round(pct * 100) + '%'
+      scheduleReadingProgress()
+    }
+    maybeAdvanceBook()
+  })
+}
+
+let bookScrollRaf = 0
+
+// Scrolled e-books keep loading the next chapter as the reader nears the bottom, so a book reads
+// like a long article. Chapters shorter than one screen are left to the next button / TOC.
+function maybeAdvanceBook() {
+  const b = state.book
+  if (!b || b.opening || b.advancing) return
+  const view = b.view
+  const r = view?.renderer
+  if (!r || !r.scrolled) return
+  const contents = r.getContents?.() || []
+  const index = contents[0]?.index
+  const last = (view.book?.sections?.length || 1) - 1
+  if (index == null || index >= last) return
+  const viewH = r.size
+  const contentH = r.viewSize
+  if (!viewH || !contentH || contentH <= viewH + 80) return
+  if (contentH - r.end > 160) return
+  b.advancing = true
+  Promise.resolve(view.next?.())
+    .catch(() => {})
+    .finally(() => {
+      setTimeout(() => {
+        if (state.book === b) b.advancing = false
+      }, 400)
+    })
+}
+
 function onBookRelocate(e) {
   const b = state.book
   if (!b || !e.detail) return
@@ -5518,12 +5659,20 @@ function onBookRelocate(e) {
   b.lastFraction = pct
   b.cfi = e.detail.cfi || ''
   b.tocItem = e.detail.tocItem || null
-  if (state.word) closeWordCard()
+  const section = e.detail.section?.current
+  const sectionChanged = section != null && b.section != null && section !== b.section
+  if (section != null) b.section = section
+  if (state.word) {
+    if (sectionChanged) closeWordCard()
+    else if (!state.word.manual) positionWordCard()
+  }
   el.bookProgress.value = String(pct)
   el.bookPercent.textContent = Math.round(pct * 100) + '%'
   if (!state.bookPlay.playing) updateBookStatus()
   scheduleBookSave()
   scheduleReadingProgress()
+  const reason = e.detail.reason
+  if (!sectionChanged && (reason === 'scroll' || reason == null)) maybeAdvanceBook()
 }
 
 function scheduleBookSave() {
@@ -5583,8 +5732,10 @@ async function closeBookView({ toShelf = false } = {}) {
   el.bookStatus.textContent = ''
   updateBookPlayUI()
   el.bookView.hidden = true
+  el.bookStage.classList.remove('is-scrolled')
   el.doc.hidden = true
   el.hero.hidden = false
+  el.footer.hidden = false
   document.title = '拾页 Shiyé · 把链接读成双语有声文档'
   try {
     history.replaceState(null, '', location.pathname)
@@ -5677,6 +5828,8 @@ function attachBookWordLookup(doc) {
       const width = doc.documentElement?.clientWidth || doc.body?.clientWidth || 0
       const view = state.book?.view
       if (!width || !view || state.book?.opening) return
+      // Scrolled books have no pages to turn; taps only dismiss the word card.
+      if (view.renderer?.scrolled) return
       const rel = x / width
       if (rel < 0.2) view.goLeft?.()
       else if (rel > 0.8) view.goRight?.()

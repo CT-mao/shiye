@@ -232,9 +232,9 @@
     </section>
   </main>
 
-  <footer class="footer">
-    <p>拾页 Shiyé</p>
-    <p class="footer-tech">webxtract · Ollama / OpenAI 兼容 · <a href="https://huggingface.co/mesmertech/mesm-tts" target="_blank" rel="noopener">mesm-tts</a> 语音 · 电子书 <a href="https://github.com/johnfactotum/foliate-js" target="_blank" rel="noopener">foliate-js</a>（MIT）· 词根词缀 <a href="https://github.com/CT-mao/cigen" target="_blank" rel="noopener">cigen</a>（MIT）· 离线词典 <a href="https://github.com/KyleBing/english-vocabulary" target="_blank" rel="noopener">english-vocabulary</a>（BSD-3-Clause）</p>
+  <footer class="footer" id="footer">
+    <p>拾页 Shiyé · 自用阅读工具</p>
+    <p class="footer-tech">开源组件：<a href="https://github.com/johnfactotum/foliate-js" target="_blank" rel="noopener">foliate-js</a> · <a href="https://github.com/CT-mao/cigen" target="_blank" rel="noopener">cigen</a> · <a href="https://github.com/KyleBing/english-vocabulary" target="_blank" rel="noopener">english-vocabulary</a> · <a href="https://huggingface.co/mesmertech/mesm-tts" target="_blank" rel="noopener">mesm-tts</a> · webxtract（详见 README）</p>
   </footer>
 
   <dialog class="word-pop" id="word-pop" popover="auto" aria-labelledby="wp-word">
@@ -461,8 +461,12 @@
     <p class="vocab-hint subs-hint" id="subs-hint">输入网站地址时会自动查找它的 RSS / Atom 订阅源。</p>
     <p class="subs-status" id="subs-status" role="status" aria-live="polite" hidden></p>
     <div class="vocab-panel" id="subs-panel" tabindex="0">
+      <div class="subs-suggest" id="subs-suggest" hidden>
+        <p class="subs-suggest-title">推荐订阅 · 点一下添加</p>
+        <ul class="subs-suggest-list" id="subs-suggest-list"></ul>
+      </div>
       <ul class="subs-list" id="subs-list"></ul>
-      <p class="vocab-empty" id="subs-empty">还没有订阅。输入一个 RSS 链接，或一个带订阅源的网站地址。</p>
+      <p class="vocab-empty" id="subs-empty">还没有订阅。输入一个 RSS 链接，或从上面挑一个推荐源。</p>
     </div>
     <div class="history-foot">
       <span class="history-count" id="subs-count-text"></span>
