@@ -189,27 +189,44 @@ a { color: inherit; }
   white-space: nowrap !important;
 }
 
+/* Visually hidden until focused (standard clipped-box pattern). On iOS 16 WebKit the old off-screen
+   transform still painted a sliver of the pill in the safe-area top-left corner, so hide it with
+   clip + 1px box as well: a clipped box cannot paint anything even if a transform/opacity is ignored. */
 .skip-link {
   position: fixed;
-  top: calc(0.7rem + var(--safe-top));
-  left: calc(0.7rem + var(--safe-left));
+  top: 0;
+  left: 0;
   z-index: 100;
-  /* Keep it fully off-screen even with a notch / safe area (translateY(-200%) alone left the link
-     peeking out at the top on iOS, where --safe-top pushes it down before the transform). */
-  transform: translateY(calc(-100% - 2rem - var(--safe-top)));
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
   opacity: 0;
   pointer-events: none;
-  padding: 0.6rem 1rem;
-  border-radius: 10px;
   background: var(--accent);
   color: var(--accent-ink);
   font-size: 0.88rem;
   text-decoration: none;
-  transition: transform 0.2s var(--ease), opacity 0.15s;
 }
 
+.skip-link:focus,
 .skip-link:focus-visible {
-  transform: none;
+  top: calc(0.7rem + var(--safe-top));
+  left: calc(0.7rem + var(--safe-left));
+  width: auto;
+  height: auto;
+  margin: 0;
+  padding: 0.6rem 1rem;
+  overflow: visible;
+  clip: auto;
+  clip-path: none;
+  white-space: normal;
+  border-radius: 10px;
   opacity: 1;
   pointer-events: auto;
 }
