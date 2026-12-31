@@ -48,6 +48,12 @@
     "Noto Serif", "Songti SC", serif;
 
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Reader typography (the Aa panel writes these). Kept as plain custom properties so every
+     browser, including WebKit 16 on iOS 16, gets the same reading controls. */
+  --reading-scale: 1;
+  --reading-leading: 1;
+  --reading-width: 860px;
 }
 
 /* Safe areas. The iOS app's WebView is full-screen (viewport-fit=cover is added to the app's index.html by
@@ -574,7 +580,7 @@ main { flex: 1; outline: none; }
 /* ---------- document ---------- */
 
 .doc {
-  width: min(100% - 2.5rem, 860px);
+  width: min(100% - 2.5rem, var(--reading-width));
   margin: 0 auto;
   padding: 1.4rem 0 6rem;
   padding-bottom: calc(6rem + var(--safe-bottom));
@@ -960,6 +966,186 @@ progress::-moz-progress-bar {
 .vm-check svg { width: 15px; height: 15px; }
 .vm-item[aria-selected="true"] .vm-check { opacity: 1; }
 
+/* ---------- reading settings (Aa panel) ---------- */
+
+.aa-open {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 2.35rem;
+  min-height: 2rem;
+  padding: 0.2rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.2s var(--ease), background-color 0.2s var(--ease), transform 0.15s var(--ease);
+}
+
+.aa-open:hover { border-color: color-mix(in oklab, var(--accent) 42%, var(--line)); }
+.aa-open:active { transform: translateY(1px); }
+.aa-open[aria-expanded="true"] {
+  border-color: color-mix(in oklab, var(--accent) 55%, var(--line));
+  background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+  color: var(--accent);
+}
+
+.aa-glyph {
+  font-family: var(--font-serif);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.aa-panel {
+  position: fixed;
+  inset: auto;
+  z-index: 45;
+  width: min(19.5rem, calc(100vw - 1.25rem));
+  padding: 0.55rem 0.75rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 26px 60px -24px rgb(50 30 10 / 0.45);
+  box-shadow: 0 26px 60px -24px light-dark(rgb(50 30 10 / 0.45), rgb(0 0 0 / 0.8));
+  font-family: var(--font-sans);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+.aa-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0 0 0.25rem;
+  padding: 0.1rem 0 0.45rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.aa-reset {
+  border: 0;
+  padding: 0.1rem 0.2rem;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 0.76rem;
+  cursor: pointer;
+}
+
+.aa-reset:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.aa-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.42rem 0;
+}
+
+.aa-row + .aa-row { border-top: 1px dashed color-mix(in oklab, var(--line) 85%, transparent); }
+
+.aa-label {
+  flex: none;
+  font-size: 0.78rem;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.aa-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.aa-step {
+  min-width: 2.35rem;
+  min-height: 2rem;
+  padding: 0.2rem 0.45rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.aa-step:hover:not(:disabled) { border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); color: var(--accent); }
+.aa-step:disabled { opacity: 0.4; cursor: default; }
+
+.aa-value {
+  min-width: 3.1rem;
+  text-align: center;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.aa-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+}
+
+.aa-seg button {
+  min-height: 1.85rem;
+  padding: 0.2rem 0.62rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+  transition: color 0.15s, background-color 0.15s;
+}
+
+.aa-seg button:hover { color: var(--ink); }
+.aa-seg button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgb(50 30 10 / 0.14);
+}
+
+.aa-toggle {
+  min-height: 2rem;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.aa-toggle:hover { border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); color: var(--accent); }
+.aa-toggle[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.aa-keys {
+  margin: 0.35rem 0 0;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--line);
+  font-size: 0.68rem;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  opacity: 0.85;
+}
+
 .lines {
   list-style: none;
   margin: 0;
@@ -1007,8 +1193,8 @@ progress::-moz-progress-bar {
 
 .line-zh {
   margin: 0;
-  font-size: 1.03rem;
-  line-height: 1.9;
+  font-size: calc(1.03rem * var(--reading-scale));
+  line-height: calc(1.9 * var(--reading-leading));
   font-weight: 500;
   color: var(--ink);
   text-wrap: pretty;
@@ -1018,8 +1204,8 @@ progress::-moz-progress-bar {
 .line-en {
   margin: 0.35rem 0 0;
   font-family: var(--font-serif);
-  font-size: 1.07rem;
-  line-height: 1.62;
+  font-size: calc(1.07rem * var(--reading-scale));
+  line-height: calc(1.62 * var(--reading-leading));
   color: var(--en);
   text-wrap: pretty;
   overflow-wrap: anywhere;
@@ -1027,10 +1213,15 @@ progress::-moz-progress-bar {
 
 .line.is-same-lang .line-en { display: none; }
 
+/* Aa panel: bilingual / original-only / translation-only. English-source articles always show their
+   single source line (the translation line is already hidden by .is-same-lang). */
+.doc[data-bilingual="orig"] .line-en { display: none; }
+.doc[data-bilingual="trans"] .line-zh { display: none; }
+
 .line.is-source-en .line-zh {
   font-family: var(--font-serif);
-  font-size: 1.07rem;
-  line-height: 1.65;
+  font-size: calc(1.07rem * var(--reading-scale));
+  line-height: calc(1.65 * var(--reading-leading));
   font-weight: 400;
 }
 
@@ -1150,6 +1341,57 @@ progress::-moz-progress-bar {
   color: var(--muted);
   opacity: 0.75;
 }
+
+/* ---------- reading progress & back to top ---------- */
+
+.read-progress {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 70;
+  height: 3px;
+  pointer-events: none;
+}
+
+.read-progress span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  background: var(--accent);
+  opacity: 0.85;
+  transition: transform 0.12s linear;
+}
+
+.to-top {
+  position: fixed;
+  right: calc(1rem + var(--safe-right));
+  bottom: calc(1.4rem + var(--safe-bottom));
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  min-height: 2.4rem;
+  padding: 0.35rem 0.7rem 0.35rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--surface) 90%, transparent);
+  backdrop-filter: blur(12px) saturate(1.25);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  box-shadow: 0 12px 30px -18px rgb(50 30 10 / 0.5);
+  box-shadow: 0 12px 30px -18px light-dark(rgb(50 30 10 / 0.5), rgb(0 0 0 / 0.8));
+  transition: color 0.15s, border-color 0.15s, transform 0.15s;
+}
+
+.to-top svg { width: 15px; height: 15px; color: var(--accent); }
+.to-top:hover { color: var(--accent); border-color: color-mix(in oklab, var(--accent) 45%, var(--line)); }
+.to-top:active { transform: translateY(1px); }
 
 /* ---------- footer / toast ---------- */
 
@@ -1320,7 +1562,14 @@ progress::-moz-progress-bar {
   padding: 0.8rem 0.8rem 0.45rem 0.95rem;
   border-radius: 16px 16px 0 0;
   background: var(--surface);
+  /* The header doubles as a drag handle, so the browser must not scroll the page instead. */
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
 }
+
+.wp-head:active { cursor: grabbing; }
 
 .wp-body {
   flex: 1 1 auto;
@@ -1727,6 +1976,23 @@ dialog:modal { overscroll-behavior: contain; }
   font-size: 0.78rem;
   color: var(--muted);
 }
+
+.vocab-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.15rem 1.3rem 0.5rem;
+}
+
+.vocab-tools .input {
+  min-height: 2.3rem;
+  padding: 0.35rem 0.65rem;
+  border-radius: 10px;
+  font-size: 0.84rem;
+}
+
+.vocab-tools .vocab-search { flex: 1 1 0; min-width: 0; width: auto; }
+.vocab-tools .vocab-sort { flex: none; width: auto; padding-right: 2rem; }
 
 .vocab-list {
   list-style: none;
@@ -3235,7 +3501,7 @@ dialog:modal { overscroll-behavior: contain; }
 }
 
 .book {
-  width: min(100% - 2.5rem, 860px);
+  width: min(100% - 2.5rem, var(--reading-width));
   margin: 0 auto;
   padding: 1.4rem 0 4rem;
   padding-bottom: calc(4rem + var(--safe-bottom));
@@ -3330,20 +3596,50 @@ dialog:modal { overscroll-behavior: contain; }
 }
 
 @media (max-width: 720px) {
-  .book { width: min(100% - 1.5rem, 860px); }
-  .book .book-toolbar { margin: 1.1rem -0.25rem 0.75rem; }
+  .book { width: min(100% - 1.5rem, var(--reading-width)); }
+  /* Compact chapter header: the reading stage gets the space the big title used to take. */
+  .book-top { margin-bottom: 0.6rem; }
+  .book-head h1 { font-size: 1.4rem; line-height: 1.25; }
+  .book-meta { margin-top: 0.4rem; font-size: 0.74rem; }
+  .book .book-toolbar { margin: 0.75rem -0.25rem 0.6rem; }
+  .book-bar { gap: 0.5rem; margin: 0.1rem 0 0.6rem; }
+  .book-nav { padding-inline: 0.55rem; font-size: 0.8rem; }
   .book-stage {
-    height: calc(100vh - 24rem);
-    height: calc(100dvh - 24rem);
-    min-height: 18rem;
+    height: calc(100vh - 20rem);
+    height: calc(100dvh - 20rem);
+    min-height: 20rem;
     border-radius: 14px;
   }
+}
+
+/* ---------- focus mode (Aa panel / F) ---------- */
+
+:root.is-focus .topbar,
+:root.is-focus .doc-top,
+:root.is-focus .doc-head,
+:root.is-focus .book-top,
+:root.is-focus .book-head,
+:root.is-focus .footer {
+  display: none;
+}
+
+:root.is-focus .doc { padding-top: 0.9rem; }
+:root.is-focus .book { padding-top: 0.9rem; }
+:root.is-focus .reader-bar {
+  top: calc(0.5rem + var(--safe-top));
+  margin-top: 0.35rem;
+  margin-bottom: 1.2rem;
+}
+:root.is-focus .book-stage { height: clamp(22rem, calc(100dvh - 11.5rem), 72rem); }
+
+@media (max-width: 720px) {
+  :root.is-focus .book-stage { height: calc(100dvh - 10.5rem); min-height: 20rem; }
 }
 
 /* ---------- responsive ---------- */
 
 @media (max-width: 860px) {
-  .doc { width: min(100% - 2rem, 860px); }
+  .doc { width: min(100% - 2rem, var(--reading-width)); }
 }
 
 @media (max-width: 720px) {
@@ -3401,8 +3697,10 @@ dialog:modal { overscroll-behavior: contain; }
     background: color-mix(in oklab, var(--accent) 10%, transparent);
     touch-action: manipulation;
   }
-  .line-zh { font-size: 1rem; }
-  .line-en { font-size: 1.02rem; }
+  .line-zh { font-size: calc(1rem * var(--reading-scale)); }
+  .line-en { font-size: calc(1.02rem * var(--reading-scale)); }
+  .aa-open { min-width: 2.2rem; min-height: 2.5rem; padding: 0.2rem 0.45rem; }
+  .aa-glyph { font-size: 0.9rem; }
 }
 
 @media (max-width: 620px) {

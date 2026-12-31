@@ -85,6 +85,28 @@ const el = {
   voiceMenu: $('voice-menu'),
   voiceGroups: $('voice-groups'),
   voiceCount: $('voice-count'),
+  readingBtn: $('reading-btn'),
+  bookReadingBtn: $('book-reading-btn'),
+  aaPanel: $('aa-panel'),
+  aaSmaller: $('aa-smaller'),
+  aaLarger: $('aa-larger'),
+  aaSizeValue: $('aa-size-value'),
+  aaLeading: $('aa-leading'),
+  aaWidth: $('aa-width'),
+  aaWidthRow: $('aa-width-row'),
+  aaBilingual: $('aa-bilingual'),
+  aaBilingualRow: $('aa-bilingual-row'),
+  aaTheme: $('aa-theme'),
+  aaFocus: $('aa-focus'),
+  aaKeys: $('aa-keys'),
+  aaReset: $('aa-reset'),
+  readProgress: $('read-progress'),
+  readProgressBar: $('read-progress-bar'),
+  toTop: $('to-top'),
+  toTopPct: $('to-top-pct'),
+  wpHead: document.querySelector('#word-pop .wp-head'),
+  vocabSearch: $('vocab-search'),
+  vocabSort: $('vocab-sort'),
   classifyBtn: $('classify-btn'),
   classifyBadge: $('classify-badge'),
   lines: $('lines'),
@@ -185,6 +207,17 @@ const CLASSIFY_TABS = ['article', 'library', 'flash', 'quiz']
 const CL_MASTERED_KEY = 'shiye-classify-mastered'
 const CL_QUIZ_KEY = 'shiye-classify-quiz'
 
+// Reader typography, persisted per device (Aa panel). The same values drive the article CSS variables
+// and the e-book iframe stylesheet, so both readers stay in step.
+const READING_KEY = 'shiye-reading'
+const READING_SCALE_MIN = 0.85
+const READING_SCALE_MAX = 1.3
+const READING_SCALE_STEP = 0.05
+const READING_LEADING = { tight: 0.88, normal: 1, loose: 1.18 }
+const READING_WIDTH = { narrow: '680px', standard: '860px', wide: '1040px' }
+const READING_DEFAULT = { scale: 1, leading: 'normal', width: 'standard', bilingual: 'both' }
+const readingPrefs = { ...READING_DEFAULT }
+
 const state = {
   cfg: null,
   settings: null,
@@ -225,6 +258,9 @@ const state = {
   bookChapter: { doc: null, lines: [], index: -1 },
   bookPlay: { token: 0, playing: false, index: 0, total: 0 },
   voiceMenuAnchor: null,
+  aaAnchor: null,
+  vocabQuery: '',
+  vocabSort: 'recent',
   playingEx: '',
   word: null,
   wordToken: 0,
@@ -278,6 +314,7 @@ audio.addEventListener('error', () => {
 /* ---------- boot ---------- */
 
 setupTheme()
+setupReading()
 bindEvents()
 bindSettings()
 bindClassify()
@@ -838,6 +875,7 @@ function voiceMenuItems() {
 
 function openVoiceMenu(anchor = el.voiceBtn) {
   if (!state.voices.length || isVoiceMenuOpen()) return
+  closeAaPanel()
   state.voiceMenuAnchor = anchor || el.voiceBtn
   syncVoicePicker()
   const pop = el.voiceMenu
@@ -1377,6 +1415,8 @@ function renderDoc(doc, cached) {
   el.stopRead.hidden = doc.lang !== 'zh' || cached
   setStatus(doc.lang === 'zh' ? (cached ? '正在读取缓存…' : '正在加载翻译模型…') : '正在读取原文…')
   showDocView()
+  applyReadingPrefs()
+  scheduleReadingProgress()
 
   document.title = `${doc.title} · 拾页`
   try {
@@ -1505,6 +1545,8 @@ function stopTranslation() {
 
 function goBack() {
   closeWordCard()
+  closeAaPanel()
+  setFocus(false, false)
   if (el.classifyDialog.open) el.classifyDialog.close()
   if (el.navDialog.open) el.navDialog.close()
   resetClassify()
@@ -1527,6 +1569,7 @@ function goBack() {
     history.replaceState(null, '', location.pathname)
   } catch {}
   window.scrollTo({ top: 0, behavior: 'instant' })
+  scheduleReadingProgress()
   el.input.focus()
 }
 
@@ -1764,6 +1807,39 @@ function bindWordLookup() {
   el.wpExamplesBtn.addEventListener('click', () => requestExamples(Boolean(state.word?.examples.length)))
   el.wpExampleList.addEventListener('click', onExampleClick)
 
+  // Drag the word card by its header. Once moved it stays where the reader put it (manual) instead
+  // of following the highlighted word on scroll; closing and reopening anchors it again.
+  let cardDrag = null
+  el.wpHead.addEventListener('pointerdown', (e) => {
+    if (!state.word || (e.pointerType === 'mouse' && e.button !== 0)) return
+    if (e.target instanceof Element && e.target.closest('button, a, input')) return
+    const r = el.wordPop.getBoundingClientRect()
+    cardDrag = { id: e.pointerId, dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, moved: false }
+    try {
+      el.wpHead.setPointerCapture(e.pointerId)
+    } catch {}
+  })
+  el.wpHead.addEventListener('pointermove', (e) => {
+    if (!cardDrag || e.pointerId !== cardDrag.id) return
+    if (!cardDrag.moved && Math.abs(e.clientX - cardDrag.x) < 4 && Math.abs(e.clientY - cardDrag.y) < 4) return
+    cardDrag.moved = true
+    const pr = el.wordPop.getBoundingClientRect()
+    const vw = document.documentElement.clientWidth
+    const vh = window.innerHeight
+    const left = Math.max(6, Math.min(e.clientX - cardDrag.dx, vw - pr.width - 6))
+    const top = Math.max(6, Math.min(e.clientY - cardDrag.dy, vh - Math.min(pr.height, vh - 12) - 6))
+    el.wordPop.style.left = Math.round(left) + 'px'
+    el.wordPop.style.top = Math.round(top) + 'px'
+    if (state.word) state.word.manual = true
+  })
+  const endCardDrag = (e) => {
+    if (!cardDrag || e.pointerId !== cardDrag.id) return
+    if (cardDrag.moved) suppressClickUntil = Date.now() + 120
+    cardDrag = null
+  }
+  el.wpHead.addEventListener('pointerup', endCardDrag)
+  el.wpHead.addEventListener('pointercancel', endCardDrag)
+
   el.wordPop.addEventListener('toggle', (e) => {
     if (e.newState === 'closed') onWordCardClosed()
   })
@@ -1839,6 +1915,7 @@ async function openWordCard(hit, host) {
     exShown: [],
     exLoading: false,
     addSaving: false,
+    manual: false,
   }
   renderWordCard()
   showWordCard()
@@ -1933,6 +2010,7 @@ function onWordCardClosed() {
 function positionWordCard() {
   const w = state.word
   if (!w) return
+  if (w.manual) return
   const pop = el.wordPop
   const rect = wordAnchorRect(w.anchor)
   const vw = document.documentElement.clientWidth
@@ -2880,6 +2958,14 @@ function bindVocab() {
   el.vocabList.addEventListener('click', onVocabListClick)
   el.favoritesList.addEventListener('click', onVocabListClick)
   el.vocabDialog.addEventListener('close', stopExampleAudio)
+  el.vocabSearch.addEventListener('input', () => {
+    state.vocabQuery = el.vocabSearch.value
+    renderVocab()
+  })
+  el.vocabSort.addEventListener('change', () => {
+    state.vocabSort = el.vocabSort.value === 'alpha' ? 'alpha' : 'recent'
+    renderVocab()
+  })
   bindVocabTabs()
   bindLightDismiss(el.vocabDialog)
 }
@@ -2929,6 +3015,17 @@ function bindVocabTabs() {
   })
 }
 
+function vocabMatches(entry, query) {
+  const hay = [
+    entry.word,
+    entry.meaning,
+    entry.phonetic,
+    entry.context?.sentence,
+    ...(entry.examples || []).flatMap((ex) => [ex.en, ex.zh]),
+  ]
+  return hay.some((t) => t && String(t).toLowerCase().includes(query))
+}
+
 function renderVocab() {
   const words = state.vocab
   const favs = state.favorites
@@ -2937,8 +3034,18 @@ function renderVocab() {
   const total = words.length + favs.length
   el.vocabCount.hidden = total === 0
   el.vocabCount.textContent = total > 99 ? '99+' : String(total)
-  el.vocabEmpty.hidden = words.length > 0
-  el.vocabList.replaceChildren(...words.map(vocabItem))
+  const query = state.vocabQuery.trim().toLowerCase()
+  const shown = words
+    .filter((v) => !query || vocabMatches(v, query))
+    .slice()
+    .sort(
+      state.vocabSort === 'alpha'
+        ? (a, b) => a.word.localeCompare(b.word, 'en', { sensitivity: 'base' })
+        : (a, b) => (Number(b.addedAt || b.updatedAt) || 0) - (Number(a.addedAt || a.updatedAt) || 0),
+    )
+  el.vocabEmpty.hidden = shown.length > 0
+  el.vocabEmpty.textContent = words.length ? '没有匹配的生词。换个关键词试试。' : '还没有生词。去译文或书里点一个不认识的单词吧。'
+  el.vocabList.replaceChildren(...shown.map(vocabItem))
   el.favoritesEmpty.hidden = favs.length > 0
   el.favoritesList.replaceChildren(...favs.map((f) => exampleItem(f, f.word, true)))
   syncFavButtons()
@@ -4343,32 +4450,334 @@ function announce(text) {
   }, 40)
 }
 
-function setupTheme() {
-  const media = matchMedia('(prefers-color-scheme: dark)')
-  const isDark = () => {
-    const t = document.documentElement.dataset.theme
-    return t ? t === 'dark' : media.matches
-  }
-  const update = () => {
-    const dark = isDark()
-    el.themeToggle.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式')
-    el.themeToggle.setAttribute('aria-pressed', String(dark))
-    if (state.book?.view?.renderer?.setStyles) {
-      try {
-        state.book.view.renderer.setStyles(bookCss())
-      } catch {}
+function isDarkTheme() {
+  const t = document.documentElement.dataset.theme
+  return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches
+}
+
+function updateThemeUI() {
+  const dark = isDarkTheme()
+  el.themeToggle.setAttribute('aria-label', dark ? '切换到浅色模式' : '切换到深色模式')
+  el.themeToggle.setAttribute('aria-pressed', String(dark))
+  if (el.aaTheme) {
+    for (const b of el.aaTheme.querySelectorAll('[data-aa-theme]')) {
+      b.setAttribute('aria-pressed', String((b.dataset.aaTheme === 'dark') === dark))
     }
   }
-  el.themeToggle.addEventListener('click', () => {
-    const next = isDark() ? 'light' : 'dark'
-    document.documentElement.dataset.theme = next
+  if (state.book?.view?.renderer?.setStyles) {
     try {
-      localStorage.setItem('shiye-theme', next)
+      state.book.view.renderer.setStyles(bookCss())
     } catch {}
-    update()
+  }
+}
+
+function setTheme(next) {
+  document.documentElement.dataset.theme = next
+  try {
+    localStorage.setItem('shiye-theme', next)
+  } catch {}
+  updateThemeUI()
+}
+
+function setupTheme() {
+  const media = matchMedia('(prefers-color-scheme: dark)')
+  el.themeToggle.addEventListener('click', () => setTheme(isDarkTheme() ? 'light' : 'dark'))
+  media.addEventListener('change', updateThemeUI)
+  updateThemeUI()
+}
+
+/* ---------- reading settings (Aa panel), focus mode, reading progress ---------- */
+
+function loadReadingPrefs() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(READING_KEY) || 'null')
+    if (!raw || typeof raw !== 'object') return
+    const scale = Number(raw.scale)
+    if (Number.isFinite(scale)) {
+      const snapped = Math.round(Math.round(scale / READING_SCALE_STEP) * READING_SCALE_STEP * 100) / 100
+      readingPrefs.scale = Math.min(READING_SCALE_MAX, Math.max(READING_SCALE_MIN, snapped))
+    }
+    const own = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key)
+    if (own(READING_LEADING, raw.leading)) readingPrefs.leading = raw.leading
+    if (own(READING_WIDTH, raw.width)) readingPrefs.width = raw.width
+    if (raw.bilingual === 'both' || raw.bilingual === 'orig' || raw.bilingual === 'trans') readingPrefs.bilingual = raw.bilingual
+  } catch {}
+}
+
+function saveReadingPrefs() {
+  try {
+    localStorage.setItem(READING_KEY, JSON.stringify(readingPrefs))
+  } catch {}
+}
+
+function effectiveBilingual() {
+  return state.doc?.lang === 'en' ? 'orig' : readingPrefs.bilingual
+}
+
+function applyReadingPrefs() {
+  const root = document.documentElement
+  root.style.setProperty('--reading-scale', String(readingPrefs.scale))
+  root.style.setProperty('--reading-leading', String(READING_LEADING[readingPrefs.leading] ?? 1))
+  root.style.setProperty('--reading-width', READING_WIDTH[readingPrefs.width] || READING_WIDTH.standard)
+  if (el.doc) el.doc.dataset.bilingual = effectiveBilingual()
+  syncAaPanel()
+  if (state.book?.view?.renderer?.setStyles) {
+    try {
+      state.book.view.renderer.setStyles(bookCss())
+      state.book.view.renderer.render?.()
+    } catch {}
+  }
+}
+
+function isAaOpen() {
+  return !el.aaPanel.hidden
+}
+
+function aaButtons() {
+  return [el.readingBtn, el.bookReadingBtn].filter(Boolean)
+}
+
+function syncAaPanel() {
+  el.aaSizeValue.textContent = Math.round(readingPrefs.scale * 100) + '%'
+  el.aaSmaller.disabled = readingPrefs.scale <= READING_SCALE_MIN + 0.001
+  el.aaLarger.disabled = readingPrefs.scale >= READING_SCALE_MAX - 0.001
+  for (const b of el.aaLeading.querySelectorAll('[data-aa-leading]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.aaLeading === readingPrefs.leading))
+  }
+  for (const b of el.aaWidth.querySelectorAll('[data-aa-width]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.aaWidth === readingPrefs.width))
+  }
+  for (const b of el.aaBilingual.querySelectorAll('[data-aa-bilingual]')) {
+    b.setAttribute('aria-pressed', String(b.dataset.aaBilingual === readingPrefs.bilingual))
+  }
+  const inBook = Boolean(state.book)
+  el.aaWidthRow.hidden = inBook
+  el.aaBilingualRow.hidden = inBook || state.doc?.lang === 'en'
+  if (el.aaKeys) el.aaKeys.textContent = inBook ? '[ ] 翻页 · F 专注 · Esc 退出' : '空格 播放 · F 专注 · Esc 退出'
+  const focus = document.documentElement.classList.contains('is-focus')
+  el.aaFocus.setAttribute('aria-pressed', String(focus))
+  el.aaFocus.textContent = focus ? '退出专注' : '隐藏顶栏与标题'
+}
+
+function openAaPanel(anchor) {
+  closeVoiceMenu()
+  state.aaAnchor = anchor || el.readingBtn
+  el.aaPanel.hidden = false
+  for (const b of aaButtons()) b.setAttribute('aria-expanded', String(b === state.aaAnchor))
+  syncAaPanel()
+  positionAaPanel()
+}
+
+function closeAaPanel(focusBtn = false) {
+  if (el.aaPanel.hidden) return
+  el.aaPanel.hidden = true
+  for (const b of aaButtons()) b.setAttribute('aria-expanded', 'false')
+  const anchor = state.aaAnchor
+  state.aaAnchor = null
+  if (focusBtn) anchor?.focus({ preventScroll: true })
+}
+
+function positionAaPanel() {
+  if (!isAaOpen()) return
+  const pop = el.aaPanel
+  const anchor = state.aaAnchor || el.readingBtn
+  if (!anchor) return
+  const r = anchor.getBoundingClientRect()
+  const vw = document.documentElement.clientWidth
+  const vh = window.innerHeight
+  const gap = 8
+  if (r.bottom < 0 || r.top > vh) {
+    closeAaPanel()
+    return
+  }
+  const pr = pop.getBoundingClientRect()
+  const pw = pr.width || 300
+  const ph = pr.height || 300
+  let left = r.right - pw
+  left = Math.max(gap, Math.min(left, vw - pw - gap))
+  let top = r.bottom + gap
+  if (top + ph > vh - gap && r.top - gap - ph >= gap) top = r.top - gap - ph
+  top = Math.max(gap, Math.min(top, vh - ph - gap))
+  pop.style.left = Math.round(left) + 'px'
+  pop.style.top = Math.round(top) + 'px'
+}
+
+function setFocus(on, announceChange = true) {
+  const root = document.documentElement
+  const next = Boolean(on)
+  if (root.classList.contains('is-focus') === next) return
+  root.classList.toggle('is-focus', next)
+  syncAaPanel()
+  scheduleReadingProgress()
+  if (announceChange) announce(next ? '已进入专注模式' : '已退出专注模式')
+}
+
+function toggleFocus() {
+  setFocus(!document.documentElement.classList.contains('is-focus'))
+}
+
+function bindReading() {
+  for (const btn of aaButtons()) {
+    btn.addEventListener('click', () => {
+      if (isAaOpen() && state.aaAnchor === btn) closeAaPanel(true)
+      else if (isAaOpen()) {
+        state.aaAnchor = btn
+        for (const b of aaButtons()) b.setAttribute('aria-expanded', String(b === btn))
+        positionAaPanel()
+      } else openAaPanel(btn)
+    })
+  }
+  el.aaSmaller.addEventListener('click', () => {
+    readingPrefs.scale = Math.max(READING_SCALE_MIN, Math.round((readingPrefs.scale - READING_SCALE_STEP) * 100) / 100)
+    applyReadingPrefs()
+    saveReadingPrefs()
   })
-  media.addEventListener('change', update)
-  update()
+  el.aaLarger.addEventListener('click', () => {
+    readingPrefs.scale = Math.min(READING_SCALE_MAX, Math.round((readingPrefs.scale + READING_SCALE_STEP) * 100) / 100)
+    applyReadingPrefs()
+    saveReadingPrefs()
+  })
+  el.aaLeading.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-aa-leading]') : null
+    if (!b || !(b.dataset.aaLeading in READING_LEADING)) return
+    readingPrefs.leading = b.dataset.aaLeading
+    applyReadingPrefs()
+    saveReadingPrefs()
+  })
+  el.aaWidth.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-aa-width]') : null
+    if (!b || !(b.dataset.aaWidth in READING_WIDTH)) return
+    readingPrefs.width = b.dataset.aaWidth
+    applyReadingPrefs()
+    saveReadingPrefs()
+  })
+  el.aaBilingual.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('[data-aa-bilingual]') : null
+    if (!b) return
+    readingPrefs.bilingual = b.dataset.aaBilingual
+    applyReadingPrefs()
+    saveReadingPrefs()
+  })
+  if (el.aaTheme) {
+    el.aaTheme.addEventListener('click', (e) => {
+      const b = e.target instanceof Element ? e.target.closest('[data-aa-theme]') : null
+      if (!b) return
+      setTheme(b.dataset.aaTheme === 'dark' ? 'dark' : 'light')
+    })
+  }
+  el.aaFocus.addEventListener('click', () => {
+    toggleFocus()
+    closeAaPanel()
+  })
+  el.aaReset.addEventListener('click', () => {
+    Object.assign(readingPrefs, READING_DEFAULT)
+    applyReadingPrefs()
+    saveReadingPrefs()
+    toast('已恢复默认阅读设置')
+  })
+
+  // Outside press / Esc close the panel (it is a plain div, so this works with or without the Popover API).
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (!isAaOpen()) return
+      const path = e.composedPath()
+      if (path.includes(el.aaPanel) || path.some((n) => aaButtons().includes(n))) return
+      closeAaPanel()
+    },
+    true,
+  )
+
+  // Keyboard: Esc closes the word card / Aa panel / focus mode, Space toggles article playback,
+  // F toggles focus mode, [ / ] turn e-book pages (arrows are handled with the book view).
+  document.addEventListener('keydown', (e) => {
+    const tgt = e.target
+    const typing = tgt instanceof Element && Boolean(tgt.closest('input, textarea, select, [contenteditable="true"]'))
+    const dialogOpen = Boolean(document.querySelector('dialog[open]'))
+    if (e.key === 'Escape') {
+      if (isWordCardOpen()) {
+        closeWordCard()
+        return
+      }
+      if (isAaOpen()) {
+        e.preventDefault()
+        closeAaPanel(true)
+        return
+      }
+      if (document.documentElement.classList.contains('is-focus') && !dialogOpen) setFocus(false)
+      return
+    }
+    if (typing || dialogOpen || e.ctrlKey || e.metaKey || e.altKey) return
+    const inDoc = !el.doc.hidden && Boolean(state.doc)
+    const inBook = !el.bookView.hidden && Boolean(state.book) && !state.book.opening
+    if ((e.key === ' ' || e.code === 'Space') && inDoc) {
+      if (isWordCardOpen() || isAaOpen() || isVoiceMenuOpen()) return
+      if (tgt instanceof Element && tgt.closest('button, a, summary, [role="button"], input, select, textarea')) return
+      e.preventDefault()
+      if (state.playing) stopPlayback()
+      else playFrom(0)
+    } else if ((e.key === 'f' || e.key === 'F') && (inDoc || inBook) && !isWordCardOpen() && !isAaOpen() && !isVoiceMenuOpen()) {
+      e.preventDefault()
+      toggleFocus()
+    } else if (inBook && (e.key === '[' || e.key === ']') && !isWordCardOpen() && !isAaOpen() && !isVoiceMenuOpen()) {
+      e.preventDefault()
+      if (e.key === '[') state.book.view?.goLeft?.()
+      else state.book.view?.goRight?.()
+    }
+  })
+
+  window.addEventListener(
+    'scroll',
+    (e) => {
+      scheduleReadingProgress()
+      if (!isAaOpen()) return
+      if (e.target instanceof Node && el.aaPanel.contains(e.target)) return
+      positionAaPanel()
+    },
+    true,
+  )
+  window.addEventListener('resize', () => {
+    scheduleReadingProgress()
+    if (isAaOpen()) positionAaPanel()
+  })
+  el.toTop.addEventListener('click', () => {
+    window.scrollTo({ top: 0, behavior: reduceMotion.matches ? 'auto' : 'smooth' })
+  })
+}
+
+function setupReading() {
+  loadReadingPrefs()
+  applyReadingPrefs()
+  bindReading()
+}
+
+let progressRaf = 0
+function scheduleReadingProgress() {
+  if (progressRaf) return
+  progressRaf = requestAnimationFrame(() => {
+    progressRaf = 0
+    updateReadingProgress()
+  })
+}
+
+function updateReadingProgress() {
+  if (!el.readProgress || !el.readProgressBar) return
+  let pct = 0
+  let show = false
+  let toTop = false
+  if (!el.doc.hidden && state.doc) {
+    const max = document.documentElement.scrollHeight - window.innerHeight
+    pct = max > 0 ? Math.min(1, Math.max(0, window.scrollY / max)) : 1
+    show = true
+    toTop = window.scrollY > 560
+  } else if (!el.bookView.hidden && state.book) {
+    pct = state.book.lastFraction || 0
+    show = true
+  }
+  el.readProgress.hidden = !show
+  el.readProgressBar.style.transform = `scaleX(${pct.toFixed(4)})`
+  el.toTop.hidden = !toTop
+  el.toTopPct.textContent = Math.round(pct * 100) + '%'
 }
 
 /* ---------- e-books (foliate-js + IndexedDB) ---------- */
@@ -4472,6 +4881,7 @@ function bindBooks() {
     if (el.bookView.hidden || state.book?.opening) return
     if (e.target?.closest?.('input, textarea, select')) return
     if (document.querySelector('dialog[open]')) return
+    if (isAaOpen() || isWordCardOpen()) return
     if (e.key === 'ArrowLeft') {
       e.preventDefault()
       state.book?.view?.goLeft?.()
@@ -4653,6 +5063,10 @@ function bookCss() {
   const accent = v('--accent', dark ? '#f08a63' : '#b0472b')
   const serif = v('--font-serif', 'Georgia, "Iowan Old Style", serif')
   const sans = v('--font-sans', 'system-ui, sans-serif')
+  const scale = readingPrefs.scale || 1
+  const lead = READING_LEADING[readingPrefs.leading] || 1
+  const size = (16 * scale).toFixed(1)
+  const lh = (1.75 * lead).toFixed(2)
   return `
     @namespace epub "http://www.idpf.org/2007/ops";
     html { color-scheme: ${dark ? 'dark' : 'light'}; background: ${bg} !important; color: ${ink} !important; }
@@ -4660,10 +5074,11 @@ function bookCss() {
       background: ${bg} !important;
       color: ${ink} !important;
       font-family: ${serif} !important;
-      line-height: 1.75;
+      font-size: ${size}px !important;
+      line-height: ${lh};
       -webkit-font-smoothing: antialiased;
     }
-    p, li, blockquote, dd { line-height: 1.75; }
+    p, li, blockquote, dd { line-height: ${lh}; }
     p { margin: 0 0 0.9em; }
     h1, h2, h3, h4, h5, h6 { font-family: ${serif} !important; line-height: 1.3; color: ${ink} !important; }
     a:link, a:visited { color: ${accent}; }
@@ -4933,6 +5348,8 @@ function countTocItems(toc) {
 
 function leaveDocForBook() {
   closeWordCard()
+  closeAaPanel()
+  setFocus(false, false)
   if (el.classifyDialog.open) el.classifyDialog.close()
   if (el.navDialog.open) el.navDialog.close()
   resetClassify()
@@ -4957,6 +5374,7 @@ function showBookView() {
   el.doc.hidden = true
   el.bookView.hidden = false
   window.scrollTo({ top: 0, behavior: 'instant' })
+  scheduleReadingProgress()
 }
 
 async function openBook(id) {
@@ -4999,6 +5417,7 @@ async function openBook(id) {
     cfi: meta.progress?.cfi || '',
     lastFraction: Number(meta.progress?.fraction) || 0,
   }
+  applyReadingPrefs()
   el.bookTitle.textContent = bookLabel(meta)
   el.bookMeta.textContent = bookMetaLine(meta)
   el.bookSource.textContent = meta.name || ''
@@ -5104,6 +5523,7 @@ function onBookRelocate(e) {
   el.bookPercent.textContent = Math.round(pct * 100) + '%'
   if (!state.bookPlay.playing) updateBookStatus()
   scheduleBookSave()
+  scheduleReadingProgress()
 }
 
 function scheduleBookSave() {
@@ -5141,6 +5561,8 @@ async function closeBookView({ toShelf = false } = {}) {
     } catch {}
   }
   closeWordCard()
+  closeAaPanel()
+  setFocus(false, false)
   stopBookPlayback(false)
   closeVoiceMenu()
   if (el.classifyDialog.open) el.classifyDialog.close()
@@ -5168,6 +5590,8 @@ async function closeBookView({ toShelf = false } = {}) {
     history.replaceState(null, '', location.pathname)
   } catch {}
   window.scrollTo({ top: 0, behavior: 'instant' })
+  syncAaPanel()
+  scheduleReadingProgress()
   if (toShelf) openBooks()
 }
 
@@ -5242,12 +5666,22 @@ function attachBookWordLookup(doc) {
     if (target?.closest?.('a[href]')) return
     const sel = doc.getSelection?.()
     if (sel && !sel.isCollapsed && String(sel).trim().length > 1) return
+    if (fromTouch) suppressClickUntil = Date.now() + 500
     const hit = wordRangeAtInDoc(doc, x, y)
     if (!hit) {
+      const hadCard = Boolean(state.word)
       if (state.word) closeWordCard()
+      if (hadCard) return
+      // Edge taps turn the page, like tapping the margin of a paper book. This makes the reading
+      // stage itself a page turner on phones, where the prev/next bar is far from the thumb.
+      const width = doc.documentElement?.clientWidth || doc.body?.clientWidth || 0
+      const view = state.book?.view
+      if (!width || !view || state.book?.opening) return
+      const rel = x / width
+      if (rel < 0.2) view.goLeft?.()
+      else if (rel > 0.8) view.goRight?.()
       return
     }
-    if (fromTouch) suppressClickUntil = Date.now() + 500
     openBookWord(hit)
   }
   doc.addEventListener('pointerdown', (e) => {

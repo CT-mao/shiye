@@ -157,6 +157,9 @@
           <span>词汇分类</span>
           <span class="classify-badge" id="classify-badge" hidden>0</span>
         </button>
+        <button class="aa-open" id="reading-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="aa-panel" aria-label="阅读设置" title="阅读设置">
+          <span class="aa-glyph" aria-hidden="true">Aa</span>
+        </button>
         <div class="voice-wrap">
           <button class="voice-btn" id="voice-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="voice-menu" aria-label="朗读音色" title="朗读音色">
             <svg class="icon voice-wave" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 10.2v3.6M8.2 7.6v8.8M12 4.8v14.4M15.8 8.4v7.2M19.5 10.6v2.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
@@ -203,6 +206,9 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 6.3 12 3.1l7.5 3.2L12 9.5 4.5 6.3Zm0 5.7L12 15.2l7.5-3.2M4.5 17.7 12 21l7.5-3.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span>词汇分类</span>
           <span class="classify-badge" id="book-classify-badge" hidden>0</span>
+        </button>
+        <button class="aa-open" id="book-reading-btn" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="aa-panel" aria-label="阅读设置" title="阅读设置">
+          <span class="aa-glyph" aria-hidden="true">Aa</span>
         </button>
         <div class="voice-wrap">
           <button class="voice-btn" id="book-voice-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="voice-menu" aria-label="朗读音色" title="朗读音色">
@@ -276,6 +282,57 @@
     <div class="vm-groups" id="voice-groups"></div>
   </div>
 
+  <div class="aa-panel" id="aa-panel" role="dialog" aria-label="阅读设置" hidden>
+    <p class="aa-head">
+      <span class="vm-title">阅读设置</span>
+      <button class="aa-reset" id="aa-reset" type="button">重置</button>
+    </p>
+    <div class="aa-row">
+      <span class="aa-label">字号</span>
+      <div class="aa-stepper">
+        <button class="aa-step" id="aa-smaller" type="button" aria-label="减小字号">A−</button>
+        <span class="aa-value" id="aa-size-value" aria-live="polite">100%</span>
+        <button class="aa-step" id="aa-larger" type="button" aria-label="增大字号">A+</button>
+      </div>
+    </div>
+    <div class="aa-row">
+      <span class="aa-label">行距</span>
+      <div class="aa-seg" role="group" aria-label="行距" id="aa-leading">
+        <button type="button" data-aa-leading="tight" aria-pressed="false">紧凑</button>
+        <button type="button" data-aa-leading="normal" aria-pressed="true">适中</button>
+        <button type="button" data-aa-leading="loose" aria-pressed="false">宽松</button>
+      </div>
+    </div>
+    <div class="aa-row" id="aa-width-row">
+      <span class="aa-label">版心</span>
+      <div class="aa-seg" role="group" aria-label="版心宽度" id="aa-width">
+        <button type="button" data-aa-width="narrow" aria-pressed="false">窄</button>
+        <button type="button" data-aa-width="standard" aria-pressed="true">标准</button>
+        <button type="button" data-aa-width="wide" aria-pressed="false">宽</button>
+      </div>
+    </div>
+    <div class="aa-row" id="aa-bilingual-row">
+      <span class="aa-label">显示</span>
+      <div class="aa-seg" role="group" aria-label="双语显示" id="aa-bilingual">
+        <button type="button" data-aa-bilingual="both" aria-pressed="true">双语</button>
+        <button type="button" data-aa-bilingual="orig" aria-pressed="false">仅原文</button>
+        <button type="button" data-aa-bilingual="trans" aria-pressed="false">仅译文</button>
+      </div>
+    </div>
+    <div class="aa-row">
+      <span class="aa-label">主题</span>
+      <div class="aa-seg" role="group" aria-label="主题" id="aa-theme">
+        <button type="button" data-aa-theme="light" aria-pressed="false">浅色</button>
+        <button type="button" data-aa-theme="dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+    <div class="aa-row">
+      <span class="aa-label">专注</span>
+      <button class="aa-toggle" id="aa-focus" type="button" aria-pressed="false">隐藏顶栏与标题</button>
+    </div>
+    <p class="aa-keys" id="aa-keys">空格 播放 · F 专注 · Esc 退出</p>
+  </div>
+
   <dialog class="vocab-dialog" id="vocab-dialog" closedby="any" aria-labelledby="vocab-title">
     <div class="vocab-head">
       <h1 id="vocab-title">生词本</h1>
@@ -289,6 +346,15 @@
     </div>
     <div class="vocab-panel" id="vocab-panel-words" role="tabpanel" aria-labelledby="tab-words" tabindex="0">
       <p class="vocab-hint">在译文或电子书里点按或长按单词，查词后就能收进这里。</p>
+      <div class="vocab-tools">
+        <label for="vocab-search" class="visually-hidden">搜索生词本</label>
+        <input class="input vocab-search" id="vocab-search" type="search" placeholder="搜索生词、释义或例句" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label for="vocab-sort" class="visually-hidden">生词排序</label>
+        <select class="input select vocab-sort" id="vocab-sort" aria-label="生词排序">
+          <option value="recent">最近添加</option>
+          <option value="alpha">字母顺序</option>
+        </select>
+      </div>
       <ul class="vocab-list" id="vocab-list"></ul>
       <p class="vocab-empty" id="vocab-empty">还没有生词。去译文或书里点一个不认识的单词吧。</p>
     </div>
@@ -616,6 +682,12 @@
       </div>
     </form>
   </dialog>
+
+  <div class="read-progress" id="read-progress" aria-hidden="true" hidden><span id="read-progress-bar"></span></div>
+  <button class="to-top" id="to-top" type="button" hidden aria-label="回到顶部" title="回到顶部">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5.5M6 11.5 12 5.5l6 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span id="to-top-pct">0%</span>
+  </button>
 
   <div class="toast" id="toast" role="alert" hidden></div>
   <div class="visually-hidden" id="live" role="status" aria-live="polite" aria-atomic="true"></div>
