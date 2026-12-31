@@ -2343,6 +2343,39 @@ dialog:modal { overscroll-behavior: contain; }
   padding: 0.2rem 0.3rem;
 }
 
+.subs-feed-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.subs-feed-toggle:hover .subs-feed-title { color: var(--accent); }
+
+.subs-feed-chevron {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--muted);
+  transition: transform 0.18s ease, color 0.15s;
+}
+
+.subs-feed-chevron svg { width: 17px; height: 17px; }
+.subs-feed-toggle:hover .subs-feed-chevron { color: var(--accent); }
+.subs-feed.is-open .subs-feed-chevron { transform: rotate(180deg); }
+.subs-feed.is-open .subs-items { margin-top: 0.25rem; }
+
 .subs-feed-title {
   font-size: 0.95rem;
   font-weight: 600;

@@ -273,9 +273,7 @@ const DISCOVER_CATEGORIES = [
     id: 'blogs',
     title: '博客与效率',
     feeds: [
-      { title: '阮一峰的网络日志', note: '技术随笔与周刊', url: 'https://www.ruanyifeng.com/blog/atom.xml' },
       { title: '月光博客', note: '独立科技博客', url: 'https://www.williamlong.info/rss.xml' },
-      { title: '善用佳软', note: '软件使用心得', url: 'https://xbeta.info/feed' },
       { title: '异次元软件世界', note: '软件与数码体验', url: 'https://www.iplaysoft.com/feed' },
       { title: 'Lifehacker', note: '效率与生活技巧', url: 'https://lifehacker.com/rss' },
       { title: 'Scott H Young', note: '学习方法与习惯', url: 'https://www.scotthyoung.com/blog/feed' },
@@ -329,7 +327,6 @@ const DISCOVER_CATEGORIES = [
       { title: 'Quanta Magazine', note: '数学与物理前沿', url: 'https://www.quantamagazine.org/feed/' },
       { title: 'Longreads', note: '长篇非虚构精选', url: 'https://longreads.com/feed/' },
       { title: 'Literary Hub', note: '文学与写作', url: 'https://lithub.com/feed/' },
-      { title: 'The Millions', note: '文学随笔与书评', url: 'https://themillions.com/feed' },
       { title: 'Psyche', note: '心理与自我', url: 'https://psyche.co/feed.rss' },
       { title: 'JSTOR Daily', note: '学术视角看日常', url: 'https://daily.jstor.org/feed/' },
       { title: 'DYNOMIGHT', note: '数据与生活随笔', url: 'https://dynomight.net/feed.xml' },
@@ -451,6 +448,7 @@ const state = {
   nav: [],
   subs: [],
   subsTab: 'feeds',
+  subsExpanded: new Set(),
   discoverCat: 'all',
   books: [],
   book: null,
@@ -2870,6 +2868,8 @@ async function onHistoryClear() {
 
 const REFRESH_SVG =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+const CHEVRON_SVG =
+  '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
 // Same page? URLs are compared as parsed URLs so that encoded and raw forms of a route match.
 function sameDocUrl(a, b) {
@@ -3131,6 +3131,10 @@ function subsFeed(feed) {
   li.className = 'subs-feed'
   li.dataset.feed = feed.id
 
+  const items = Array.isArray(feed.items) ? feed.items : []
+  const expanded = state.subsExpanded.has(feed.id)
+  li.classList.toggle('is-open', expanded)
+
   const head = document.createElement('div')
   head.className = 'subs-feed-head'
   const info = document.createElement('div')
@@ -3140,14 +3144,32 @@ function subsFeed(feed) {
   title.textContent = feed.title || hostOf(feed.url)
   const meta = document.createElement('span')
   meta.className = 'subs-feed-meta'
-  meta.textContent = [
-    hostOf(feed.url),
-    feed.unread ? `${feed.unread} 条未读` : '已读完',
-    feed.fetchedAt ? formatHistoryTime(feed.fetchedAt) + ' 更新' : '',
-  ]
+  const metaBase = [hostOf(feed.url), feed.unread ? `${feed.unread} 条未读` : '已读完', feed.fetchedAt ? formatHistoryTime(feed.fetchedAt) + ' 更新' : '']
+    .filter(Boolean)
+    .join(' · ')
+  meta.dataset.base = metaBase
+  meta.dataset.itemCount = String(items.length)
+  meta.textContent = [metaBase, items.length ? (expanded ? '点击收起' : `点击展开 ${items.length} 篇`) : '']
     .filter(Boolean)
     .join(' · ')
   info.append(title, meta)
+  if (items.length) {
+    // Feeds start collapsed; tapping the title row expands the article list.
+    const toggle = document.createElement('button')
+    toggle.type = 'button'
+    toggle.className = 'subs-feed-toggle'
+    toggle.dataset.subsToggle = feed.id
+    toggle.setAttribute('aria-expanded', String(expanded))
+    toggle.setAttribute('aria-controls', `subs-items-${feed.id}`)
+    const chevron = document.createElement('span')
+    chevron.className = 'subs-feed-chevron'
+    chevron.setAttribute('aria-hidden', 'true')
+    chevron.innerHTML = CHEVRON_SVG
+    toggle.append(info, chevron)
+    head.append(toggle)
+  } else {
+    head.append(info)
+  }
   const refresh = document.createElement('button')
   refresh.type = 'button'
   refresh.className = 'wp-icon'
@@ -3162,7 +3184,7 @@ function subsFeed(feed) {
   remove.title = '删除订阅'
   remove.setAttribute('aria-label', `删除订阅：${feed.title || feed.url}`)
   remove.innerHTML = TRASH_SVG
-  head.append(info, refresh, remove)
+  head.append(refresh, remove)
   li.append(head)
 
   if (feed.error) {
@@ -3172,7 +3194,6 @@ function subsFeed(feed) {
     li.append(err)
   }
 
-  const items = Array.isArray(feed.items) ? feed.items : []
   if (!items.length) {
     const none = document.createElement('p')
     none.className = 'subs-feed-none'
@@ -3182,6 +3203,8 @@ function subsFeed(feed) {
   }
   const list = document.createElement('ul')
   list.className = 'subs-items'
+  list.id = `subs-items-${feed.id}`
+  list.hidden = !expanded
   for (const it of items) {
     const row = document.createElement('li')
     row.className = 'subs-item' + (it.read ? ' is-read' : '')
@@ -3271,6 +3294,26 @@ async function refreshSubs(id) {
   }
 }
 
+function toggleSubs(id) {
+  if (state.subsExpanded.has(id)) state.subsExpanded.delete(id)
+  else state.subsExpanded.add(id)
+  const expanded = state.subsExpanded.has(id)
+  const li = Array.from(el.subsList.children).find((x) => x.dataset.feed === id)
+  if (!li) return
+  li.classList.toggle('is-open', expanded)
+  const btn = li.querySelector('[data-subs-toggle]')
+  const list = li.querySelector('.subs-items')
+  if (btn) btn.setAttribute('aria-expanded', String(expanded))
+  if (list) list.hidden = !expanded
+  const meta = li.querySelector('.subs-feed-meta')
+  if (meta) {
+    const count = Number(meta.dataset.itemCount) || 0
+    const parts = (meta.dataset.base || '').split(' · ').filter(Boolean)
+    if (count) parts.push(expanded ? '点击收起' : `点击展开 ${count} 篇`)
+    meta.textContent = parts.join(' · ')
+  }
+}
+
 async function removeSubs(id) {
   const feed = state.subs.find((f) => f.id === id)
   try {
@@ -3278,6 +3321,7 @@ async function removeSubs(id) {
     const j = await res.json().catch(() => ({}))
     if (!res.ok) throw new Error(j.error || '删除失败')
     state.subs = state.subs.filter((f) => f.id !== id)
+    state.subsExpanded.delete(id)
     updateSubsBadge(state.subs)
     if (!el.subsView.hidden) renderSubs()
     toast(`已删除订阅「${feed?.title || ''}」`)
@@ -3287,6 +3331,8 @@ async function removeSubs(id) {
 }
 
 async function onSubsListClick(e) {
+  const toggle = e.target.closest?.('[data-subs-toggle]')
+  if (toggle) return toggleSubs(toggle.dataset.subsToggle)
   const remove = e.target.closest?.('[data-subs-remove]')
   if (remove) return removeSubs(remove.dataset.subsRemove)
   const refresh = e.target.closest?.('[data-subs-refresh]')
